@@ -68,6 +68,7 @@ export function frame(over: Partial<FrameOut> = {}): FrameOut {
     selection_reason: "new_text",
     text_content: "exit",
     labels: "door sign",
+    label_list: ["door", "sign"],
     faces_blurred: 0,
     analysis_status: "done",
     analysis_ms: 1200,

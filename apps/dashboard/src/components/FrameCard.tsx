@@ -7,7 +7,7 @@ import { Thumb } from "./ui";
 /** Timeline card. The whole card is one button that opens the detail drawer. */
 export function FrameCard({ frame, compact }: { frame: FrameOut; compact?: boolean }) {
   const open = useOpenFrame();
-  const labels = uniqueLabels(frame.labels);
+  const labels = frame.label_list?.length ? frame.label_list : uniqueLabels(frame.labels);
   const enhanced = frame.enhancement_ops.length > 0 || !!frame.enhanced_url;
   const text = frame.text_content.trim();
   return (

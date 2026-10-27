@@ -29,7 +29,7 @@ export function HitCard({ hit, rank }: { hit: SearchHit; rank: number }) {
   const open = useOpenFrame();
   const f = hit.frame;
   const entries = Object.entries(hit.breakdown).sort((a, b) => b[1] - a[1]);
-  const labels = uniqueLabels(f.labels);
+  const labels = f.label_list?.length ? f.label_list : uniqueLabels(f.labels);
   return (
     <li className="grid gap-4 rounded-lg border border-border bg-surface p-4 shadow-1 md:grid-cols-[240px_minmax(0,1fr)_minmax(0,300px)]">
       <button type="button" onClick={() => open(f.id)} className="block overflow-hidden rounded-md" aria-label={`Open frame ranked ${rank}, captured ${fmtDateTime(f.captured_at)}`}>
