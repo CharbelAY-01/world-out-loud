@@ -51,3 +51,9 @@ notebooks/outputs/
 .DS_Store
 Thumbs.db
 .idea/
+.dev-*/
+.streamtest/
+.venv-tools/
+.pw_install.log
+datasets/speech_fixtures/
+datasets/synthetic_fixtures/out/
