@@ -19,7 +19,10 @@ CORE_MODELS = {
     # id: (license, purpose)
     "PekingU/rtdetr_r18vd_coco_o365": ("Apache-2.0", "COCO object detection (RT-DETR R18)"),
     "google/owlvit-base-patch32": ("Apache-2.0", "open-vocabulary detection: door/sign/stairs"),
-    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": ("Apache-2.0", "multilingual text embeddings"),
+    "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2": (
+        "Apache-2.0",
+        "multilingual text embeddings",
+    ),
     "sentence-transformers/clip-ViT-B-32": ("MIT", "CLIP image embeddings"),
     "sentence-transformers/clip-ViT-B-32-multilingual-v1": ("Apache-2.0", "multilingual text->CLIP space"),
     "Systran/faster-whisper-base": ("MIT", "speech recognition (base)"),

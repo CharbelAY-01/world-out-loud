@@ -281,3 +281,10 @@ def test_notices_endpoint_and_label_list(api: Api):
     assert api.c.get(f"/api/v1/sessions/{sid}/notices", headers=other).status_code == 404
     f = api.c.get("/api/v1/frames", params={"session_id": sid}, headers=dev).json()["items"][0]
     assert f["label_list"] == ["door", "sign"]
+
+
+def test_device_can_unpair_itself(api: Api):
+    _, dev = api.pair()
+    assert api.c.delete("/api/v1/devices/me", headers=api.admin).status_code == 403
+    assert api.c.delete("/api/v1/devices/me", headers=dev).status_code == 204
+    assert api.c.get("/api/v1/sessions", headers=dev).status_code == 401

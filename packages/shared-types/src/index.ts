@@ -358,6 +358,7 @@ export function createApiClient(opts: ApiClientOptions) {
     createPairingCode: () => request<PairingCodeOut>("POST", "/api/v1/devices/pairing-codes"),
     pair: (code: string, name: string) => request<TokenOut>("POST", "/api/v1/devices/pair", { code, name }),
     devices: () => request<DeviceOut[]>("GET", "/api/v1/devices"),
+    unpairSelf: () => request<void>("DELETE", "/api/v1/devices/me"),
     revokeDevice: (id: string) => request<void>("DELETE", `/api/v1/devices/${id}`),
     createSession: (b: SessionCreate) => request<SessionOut>("POST", "/api/v1/sessions", b),
     sessions: (limit = 50) => request<SessionOut[]>("GET", `/api/v1/sessions${qs({ limit })}`),

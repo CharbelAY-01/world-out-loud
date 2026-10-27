@@ -34,8 +34,12 @@ RESULTS = ROOT / "docs" / "qa" / "results"
 
 
 def hardware() -> dict[str, Any]:
-    info: dict[str, Any] = {"platform": platform.platform(), "python": platform.python_version(),
-                            "processor": platform.processor(), "cpu_count": os.cpu_count()}
+    info: dict[str, Any] = {
+        "platform": platform.platform(),
+        "python": platform.python_version(),
+        "processor": platform.processor(),
+        "cpu_count": os.cpu_count(),
+    }
     try:
         import torch
 
@@ -107,11 +111,15 @@ def eval_asr(models: list[str]) -> None:
     fx = ROOT / "datasets" / "speech_fixtures"
     manifest = json.loads((fx / "manifest.json").read_text("utf-8"))
     out: dict[str, Any] = {"models": {}, "n_clips": len(manifest)}
-    lines = ["# ASR evaluation (faster-whisper, CPU int8)", "",
-             f"Clips: {len(manifest)} synthetic TTS questions (EN: 2 SAPI voices; FR: 3 Piper voices), "
-             "clean + white noise SNR 10 dB. Language is passed explicitly (as the app does).", "",
-             "| model | lang | condition | n | mean WER | intent acc. (95% CI) | p50 ms | p95 ms |",
-             "|---|---|---|---|---|---|---|---|"]
+    lines = [
+        "# ASR evaluation (faster-whisper, CPU int8)",
+        "",
+        f"Clips: {len(manifest)} synthetic TTS questions (EN: 2 SAPI voices; FR: 3 Piper voices), "
+        "clean + white noise SNR 10 dB. Language is passed explicitly (as the app does).",
+        "",
+        "| model | lang | condition | n | mean WER | intent acc. (95% CI) | p50 ms | p95 ms |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
     for size in models:
         asr = WhisperAsr(size, "int8", 4)
         asr.transcribe((fx / manifest[0]["file"]).read_bytes(), manifest[0]["language"])  # warm-up
@@ -122,23 +130,37 @@ def eval_asr(models: list[str]) -> None:
             tr = asr.transcribe(audio, item["language"])
             ms = (time.perf_counter() - t0) * 1000
             intent = parse_query(tr.text, item["language"]).intent
-            rows.append({**item, "hyp": tr.text, "wer": round(wer(item["text"], tr.text), 3), "ms": round(ms, 1),
-                         "intent_ok": intent == item["intent"], "intent_got": intent})
+            rows.append(
+                {
+                    **item,
+                    "hyp": tr.text,
+                    "wer": round(wer(item["text"], tr.text), 3),
+                    "ms": round(ms, 1),
+                    "intent_ok": intent == item["intent"],
+                    "intent_got": intent,
+                }
+            )
         out["models"][size] = rows
         for lang in ("en", "fr"):
             for cond in ("clean", "noise_snr10"):
                 sub = [r for r in rows if r["language"] == lang and r["condition"] == cond]
                 k = sum(r["intent_ok"] for r in sub)
                 lo, hi = wilson(k, len(sub))
-                lines.append(f"| {size} | {lang} | {cond} | {len(sub)} | {statistics.mean(r['wer'] for r in sub):.3f} | "
-                             f"{k}/{len(sub)} ({lo:.2f}-{hi:.2f}) | {pct([r['ms'] for r in sub], .5)} | "
-                             f"{pct([r['ms'] for r in sub], .95)} |")
-    lines += ["", "Intent accuracy = the transcript, parsed by the app's EN/FR question parser, yields the expected "
-              "intent (what matters for answering). Synthetic voices are cleaner than real users; real-user "
-              "accents/noise must be checked manually (MANUAL TEST REQUIRED)."]
+                lines.append(
+                    f"| {size} | {lang} | {cond} | {len(sub)} | {statistics.mean(r['wer'] for r in sub):.3f} | "
+                    f"{k}/{len(sub)} ({lo:.2f}-{hi:.2f}) | {pct([r['ms'] for r in sub], 0.5)} | "
+                    f"{pct([r['ms'] for r in sub], 0.95)} |"
+                )
+    lines += [
+        "",
+        "Intent accuracy = the transcript, parsed by the app's EN/FR question parser, yields the expected "
+        "intent (what matters for answering). Synthetic voices are cleaner than real users; real-user "
+        "accents/noise must be checked manually (MANUAL TEST REQUIRED).",
+    ]
     worst = sorted((r for rows in out["models"].values() for r in rows), key=lambda r: -r["wer"])[:6]
-    lines += ["", "Worst transcripts:", ""] + [f"- `{r['file']}`: “{r['hyp']}” (ref “{r['text']}”, WER {r['wer']})"
-                                              for r in worst]
+    lines += ["", "Worst transcripts:", ""] + [
+        f"- `{r['file']}`: “{r['hyp']}” (ref “{r['text']}”, WER {r['wer']})" for r in worst
+    ]
     save("asr_eval", out, "\n".join(lines) + "\n")
 
 

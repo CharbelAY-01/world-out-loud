@@ -100,6 +100,18 @@ def list_devices(db: Session = Depends(get_db), _: Principal = Depends(admin)) -
     return out
 
 
+@router.delete("/devices/me", status_code=204, response_model=None, response_class=Response)
+def unpair_self(db: Session = Depends(get_db), p: Principal = Depends(principal)) -> None:
+    """A phone revokes its own token (unpair). Its sessions stay until erased or expired."""
+    if p.role != "device":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "paired device required")
+    d = db.get(Device, p.device_id)
+    if d is not None:
+        d.revoked = True
+        db.add(AuditLog(actor=p.actor, action="unpaired_self", target=d.id))
+        db.commit()
+
+
 @router.delete("/devices/{device_id}", status_code=204, response_model=None, response_class=Response)
 def revoke_device(device_id: str, db: Session = Depends(get_db), _: Principal = Depends(admin)) -> None:
     d = db.get(Device, device_id)
