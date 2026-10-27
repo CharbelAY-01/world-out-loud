@@ -1,0 +1,220 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import { Badge, LiveRegion } from "@wol/ui";
+import {
+  Activity,
+  BarChart3,
+  Cpu,
+  Images,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  MessagesSquare,
+  Radio,
+  Search,
+  Settings,
+  Smartphone,
+  Stethoscope,
+  WifiOff,
+  X,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { useAuth } from "../lib/auth";
+import { useEvents } from "../lib/events";
+import { useHealth, useModels, useOnline } from "../lib/hooks";
+import { FrameDrawerHost } from "./FrameDrawer";
+import { Btn } from "./ui";
+
+export const NAV = [
+  { to: "/", label: "Overview", icon: LayoutDashboard, end: true },
+  { to: "/live", label: "Live", icon: Radio },
+  { to: "/timeline", label: "Timeline", icon: Images },
+  { to: "/search", label: "Search", icon: Search },
+  { to: "/qa", label: "Q&A", icon: MessagesSquare },
+  { to: "/devices", label: "Devices & Sessions", icon: Smartphone },
+  { to: "/analytics", label: "Analytics", icon: BarChart3 },
+  { to: "/settings", label: "Settings & Privacy", icon: Settings },
+  { to: "/diagnostics", label: "Diagnostics", icon: Stethoscope },
+] as const;
+
+function Brand() {
+  return (
+    <div className="flex items-center gap-2.5 px-3">
+      <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary">
+        <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <path d="M4 12h2M8 8v8M12 5v14M16 8v8M20 11v2" />
+        </svg>
+      </span>
+      <span className="leading-tight">
+        <span className="block text-sm font-semibold">World Out Loud</span>
+        <span className="block text-xs text-muted">Operator dashboard</span>
+      </span>
+    </div>
+  );
+}
+
+function NavList({ onNavigate }: { onNavigate?: () => void }) {
+  return (
+    <ul className="space-y-0.5">
+      {NAV.map((n) => (
+        <li key={n.to}>
+          <NavLink to={n.to} end={"end" in n ? n.end : false} className="nav-link" onClick={onNavigate}>
+            <n.icon aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {n.label}
+          </NavLink>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function RuntimeIndicator() {
+  const { data, isError } = useModels();
+  if (isError) return <Badge tone="danger">Runtime unknown</Badge>;
+  if (!data) return <Badge>Runtime…</Badge>;
+  const r = data.runtime;
+  const gpu = r.gpu_available;
+  const vlm = r.vlm_ready;
+  const modeLabel = vlm ? "VLM + verifier" : r.answer_mode.startsWith("evidence") ? "Evidence-only answers" : "VLM not ready · evidence fallback";
+  return (
+    <span className="inline-flex items-center gap-2" title={`Compute device: ${r.device}. Answer mode: ${r.answer_mode}.`}>
+      <Badge tone={gpu ? "success" : "neutral"}>
+        <Cpu aria-hidden="true" className="h-3 w-3" />
+        {gpu ? "GPU" : "CPU"}
+      </Badge>
+      <Badge tone={vlm ? "accent" : "info"}>{modeLabel}</Badge>
+    </span>
+  );
+}
+
+function ConnectionIndicator() {
+  const { state } = useEvents();
+  const map = {
+    open: { tone: "success" as const, label: "Live updates on" },
+    connecting: { tone: "warning" as const, label: "Connecting…" },
+    closed: { tone: "warning" as const, label: "Live updates reconnecting" },
+  };
+  const m = map[state];
+  return (
+    <Badge tone={m.tone} dot pulse={state !== "open"}>
+      <Activity aria-hidden="true" className="h-3 w-3" />
+      {m.label}
+    </Badge>
+  );
+}
+
+export function ConnectivityBanner() {
+  const online = useOnline();
+  const health = useHealth();
+  if (!online)
+    return (
+      <div role="alert" className="flex items-center gap-3 border-b border-warning bg-warning-bg px-6 py-2.5 text-sm text-text">
+        <WifiOff aria-hidden="true" className="h-4 w-4 text-warning" />
+        <span>
+          <strong className="font-semibold">You are offline.</strong> Data shown may be out of date; the dashboard will refresh when the network returns.
+        </span>
+      </div>
+    );
+  if (health.isError)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 border-b border-danger bg-danger-bg px-6 py-2.5 text-sm text-text">
+        <WifiOff aria-hidden="true" className="h-4 w-4 text-danger" />
+        <span className="flex-1">
+          <strong className="font-semibold">Backend unreachable.</strong> The World Out Loud server is not responding. Retrying every 10 seconds.
+        </span>
+        <Btn size="sm" onClick={() => void health.refetch()} loading={health.isFetching}>
+          Retry now
+        </Btn>
+      </div>
+    );
+  return null;
+}
+
+export function Shell() {
+  const { logout } = useAuth();
+  const loc = useLocation();
+  const mainRef = useRef<HTMLElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const prevPath = useRef(loc.pathname);
+  const { state } = useEvents();
+  const prevState = useRef(state);
+
+  // Move focus to the main region on route change so keyboard and screen-reader users land on the new page.
+  useEffect(() => {
+    if (prevPath.current === loc.pathname) return; // initial load (and StrictMode re-run): leave focus alone
+    prevPath.current = loc.pathname;
+    const page = NAV.find((n) => (n.to === "/" ? loc.pathname === "/" : loc.pathname.startsWith(n.to)));
+    mainRef.current?.focus({ preventScroll: false });
+    if (page) setAnnounce(`${page.label} page`);
+  }, [loc.pathname]);
+
+  useEffect(() => {
+    if (prevState.current !== state) {
+      if (state === "open" && prevState.current !== "connecting") setAnnounce("Live updates reconnected");
+      if (state === "closed") setAnnounce("Live updates disconnected, reconnecting");
+      prevState.current = state;
+    }
+  }, [state]);
+
+  return (
+    <div className="min-h-screen bg-bg">
+      <a href="#main" className="wol-skip-link">
+        Skip to main content
+      </a>
+      <LiveRegion message={announce} />
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-surface lg:flex">
+        <div className="py-4">
+          <Brand />
+        </div>
+        <nav aria-label="Main" className="flex-1 overflow-y-auto px-3">
+          <NavList />
+        </nav>
+        <div className="border-t border-border p-3 text-xs text-muted">
+          <p>Assistive proof of concept. Not a mobility aid; never a safety guarantee.</p>
+        </div>
+      </aside>
+
+      <div className="lg:pl-60">
+        <header className="sticky top-0 z-20 flex min-h-[56px] items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur md:px-6">
+          <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
+            <Dialog.Trigger asChild>
+              <Btn variant="ghost" className="lg:hidden" aria-label="Open navigation menu" icon={<Menu aria-hidden="true" className="h-5 w-5" />} />
+            </Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 lg:hidden" />
+              <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-surface py-4 shadow-2 focus:outline-none lg:hidden">
+                <div className="flex items-center justify-between pr-3">
+                  <Brand />
+                  <Dialog.Close asChild>
+                    <Btn variant="ghost" size="sm" aria-label="Close navigation menu" icon={<X aria-hidden="true" className="h-4 w-4" />} />
+                  </Dialog.Close>
+                </div>
+                <Dialog.Title className="wol-sr-only">Navigation</Dialog.Title>
+                <Dialog.Description className="wol-sr-only">Dashboard sections</Dialog.Description>
+                <nav aria-label="Main" className="mt-4 px-3">
+                  <NavList onNavigate={() => setMenuOpen(false)} />
+                </nav>
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+          <span className="hidden text-sm font-semibold sm:inline lg:hidden">World Out Loud</span>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            <span className="hidden sm:inline-flex">
+              <RuntimeIndicator />
+            </span>
+            <ConnectionIndicator />
+            <Btn variant="ghost" size="sm" onClick={() => void logout()} icon={<LogOut aria-hidden="true" className="h-4 w-4" />}>
+              Sign out
+            </Btn>
+          </div>
+        </header>
+        <ConnectivityBanner />
+        <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-6 focus:outline-none focus-visible:shadow-none md:px-8 md:py-8">
+          <Outlet />
+        </main>
+      </div>
+      <FrameDrawerHost />
+    </div>
+  );
+}
