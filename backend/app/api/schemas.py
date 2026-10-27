@@ -116,6 +116,7 @@ class FrameOut(BaseModel):
     selection_reason: str
     text_content: str
     labels: str
+    label_list: list[str] = []  # unambiguous list (multi-word labels such as "exit sign")
     faces_blurred: int
     analysis_status: str
     analysis_ms: float | None
@@ -233,3 +234,15 @@ class DeletionOut(BaseModel):
     files: int
     queries: int
     sessions: int
+
+
+class NoticeOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    session_id: str
+    frame_id: str | None
+    created_at: datetime
+    kind: str
+    text: str
+    language: str
+    confidence: float

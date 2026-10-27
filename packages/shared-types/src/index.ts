@@ -87,9 +87,10 @@ export interface FrameOut {
   text_score: number;
   quality_flags: string[]; // blurry | dark | overexposed | low_contrast
   enhancement_ops: string[];
-  selection_reason: string; // first_view | novel_scene | new_text_candidate | sharper_text_view | on_demand
+  selection_reason: string; // first_view | novel_scene | new_text_candidate | new_text | sharper_text_view | on_demand
   text_content: string;
-  labels: string; // space separated
+  labels: string; // space separated (ambiguous for multi-word labels; prefer label_list)
+  label_list: string[];
   faces_blurred: number;
   analysis_status: "pending" | "done" | "failed";
   analysis_ms: number | null;
@@ -173,6 +174,16 @@ export interface TranscriptOut {
   duration_s: number;
   asr_ms: number;
   model: string;
+}
+export interface NoticeOut {
+  id: number;
+  session_id: string;
+  frame_id: string | null;
+  created_at: string;
+  kind: string;
+  text: string;
+  language: Language;
+  confidence: number;
 }
 export interface RetentionOut {
   retention_hours: number;
@@ -372,6 +383,8 @@ export function createApiClient(opts: ApiClientOptions) {
       fd.append("file", file, "frame.jpg");
       return request<Record<string, unknown>>("POST", `/api/v1/sessions/${sessionId}/frames`, fd, { timeoutMs: 120000 });
     },
+    notices: (sessionId: string, limit = 50) =>
+      request<NoticeOut[]>("GET", `/api/v1/sessions/${sessionId}/notices${qs({ limit })}`),
     search: (b: SearchIn) => request<SearchOut>("POST", "/api/v1/search", b),
     transcribe: (audio: Blob, language: Language) => {
       const fd = new FormData();

@@ -269,3 +269,15 @@ def test_corrupt_numpy_input_never_crashes_selector():
     sel = FrameSelector()
     for img in (np.zeros((20, 20, 3), np.uint8), np.full((720, 1280, 3), 255, np.uint8)):
         assert sel.evaluate(img).action in ("keep", "reject", "refresh")
+
+
+def test_notices_endpoint_and_label_list(api: Api):
+    _, dev = api.pair()
+    sid = api.session(dev, proactive=True)
+    api.upload(dev, sid, scene_image("room_204_door"))
+    notes = api.c.get(f"/api/v1/sessions/{sid}/notices", headers=dev).json()
+    assert len(notes) == 1 and notes[0]["kind"] == "door"
+    _, other = api.pair("other")
+    assert api.c.get(f"/api/v1/sessions/{sid}/notices", headers=other).status_code == 404
+    f = api.c.get("/api/v1/frames", params={"session_id": sid}, headers=dev).json()["items"][0]
+    assert f["label_list"] == ["door", "sign"]

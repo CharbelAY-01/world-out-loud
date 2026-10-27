@@ -12,12 +12,15 @@ STOPWORDS = {
     "en": set(
         "a an the is are was were be been of to in on at for and or what whats what's that this it its "
         "did do does say says said tell me my i you there here which who how where can could would "
-        "just passed pass ago before earlier any some see seen front written write wrote read".split()
+        "just passed pass ago before earlier any some see seen front written write wrote read on in at by near "
+        "minute minutes second seconds hour hours one two three four five ten twenty thirty".split()
     ),
     "fr": set(
         "le la les un une des de du d l est sont était a ai as au aux et ou que qu quoi qui ce cet cette "
         "il elle on je j tu me m te t moi dit dire disait écrit ecrit lu lire vu voir devant y il-y a-t-il "
-        "là la-bas juste passé passe avant tout à l'heure heure quel quelle quels quelles est-ce ".split()
+        "là la-bas juste passé passe avant tout à l'heure heure quel quelle quels quelles est-ce sur sous dans par "
+        "pour avec viens vient venir passer passée était etait disait combien où ou ai minute minutes seconde "
+        "secondes heures une deux trois quatre cinq dix vingt trente il-y-a".split()
     ),
 }
 

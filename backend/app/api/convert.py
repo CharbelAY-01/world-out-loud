@@ -22,6 +22,7 @@ def frame_urls(frame_id: str, token: str, has_orig: bool, has_enh: bool) -> tupl
 
 def frame_out(f: Frame, token: str) -> FrameOut:
     o = FrameOut.model_validate(f)
+    o.label_list = sorted({d.label for d in f.detections})
     o.image_url, o.enhanced_url = frame_urls(f.id, token, bool(f.path_original), bool(f.path_enhanced))
     return o
 
