@@ -97,7 +97,8 @@ def _quality(frame: Frame, blur_threshold: float) -> float:
 def _lexical(pq: ParsedQuery, frame: Frame) -> float:
     if not pq.keywords:
         return 0.0
-    hay = f"{frame.text_content} {frame.labels}"
+    # for text questions only the OCR text counts (detector labels such as "exit sign" are not text)
+    hay = frame.text_content if pq.intent == "read_text" else f"{frame.text_content} {frame.labels}"
     hits = sum(1 for kw in pq.keywords if fuzzy_contains(kw, hay, threshold=0.75))
     return hits / len(pq.keywords)
 
@@ -160,6 +161,11 @@ def retrieve(
         pool = [f for f in frames if (now - f.last_seen_at).total_seconds() > JUST_PASSED_EXCLUDE_S]
 
     weights = dict(WEIGHTS.get(pq.intent, WEIGHTS["general"]))
+    if pq.intent == "read_text" and pq.keywords:
+        # "what did the ELEVATOR sign say?" -> named content must beat recency
+        weights.update({"text": 0.25, "lexical": 0.4, "recency": 0.15, "sem_text": 0.1, "quality": 0.1})
+    if pq.intent == "find_object":
+        weights["lexical"] = 0.25  # "where did I see the toilets?" may be evidenced by sign text only
     if pq.intent == "read_text" and any(o != "sign" for o in pq.objects):
         # "what was written on the door I just passed" -> prefer frames where a door was detected
         weights["object"] = 0.3

@@ -36,6 +36,8 @@ OBJ_STRONG = 0.70
 OBJ_MEDIUM = 0.40
 OBJ_MIN = {"door": 0.12, "sign": 0.12, "stairs": 0.15, "window": 0.15, "elevator": 0.15, "exit sign": 0.12}
 MAX_TEXT_WORDS = 14
+# keywords that do not name specific content
+OBJECT_WORDS_GENERIC = {"door", "porte", "wall", "mur", "room", "salle", "floor", "etage"}
 
 SYSTEM_PROMPT = (
     "You help a blind person understand what their phone camera saw. Answer ONLY from the images and the "
@@ -118,6 +120,20 @@ def compose_evidence_answer(
 
     if pq.intent == "read_text":
         with_text = [c for c in rr.candidates if _frame_text(c.frame, MIN_OCR)[0]]
+        named = [k for k in pq.keywords if k not in OBJECT_WORDS_GENERIC and not k.isdigit()]
+        if named:
+            # the user named the content ("the ELEVATOR sign"): answer only from text that matches it
+            matching = [c for c in with_text if c.breakdown.get("lexical", 0.0) >= 0.5]
+            if not matching:
+                return ComposedAnswer(
+                    t(lang, "named_text_not_found", words=" ".join(named[:4]), scope=scope),
+                    abstained=True,
+                    confidence=0.0,
+                    reasons=["named_content_not_in_ocr"],
+                    evidence=with_text[:1],
+                    **base,
+                )
+            with_text = matching
         if not with_text:
             return ComposedAnswer(
                 t(lang, "no_text", scope=scope),
@@ -204,6 +220,20 @@ def compose_evidence_answer(
                 evidence=pool,
                 **base,
             )
+        if not hits and pq.intent == "find_object":
+            # not detected as an object, but maybe read on a sign ("Où ai-je vu les toilettes ?")
+            for c in rr.candidates:
+                text, conf = _frame_text(c.frame, CONFIDENT_OCR)
+                if text and c.breakdown.get("lexical", 0.0) >= 0.5:
+                    return ComposedAnswer(
+                        t(lang, "text_seen", text=text, ago=ago(lang, c.age_s)),
+                        confidence=conf * 0.8,
+                        abstained=False,
+                        evidence=[c],
+                        used_text={c.frame.id: text},
+                        reasons=["object_not_detected", "matched_sign_text"],
+                        **base,
+                    )
         if not hits:
             art = article(lang, target)
             return ComposedAnswer(

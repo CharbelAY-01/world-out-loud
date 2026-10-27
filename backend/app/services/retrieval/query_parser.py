@@ -131,7 +131,7 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
         "identity",
         re.compile(
             # "qu'est-ce qui est écrit" is not an identity question -> exclude "ce qui est"
-            r"\b(who is|who s|whos|who are|recogni[sz]e|identify|identifie|(?<!ce )qui est|(?<!ce )qui sont|"
+            r"\b(who is|who s|whos|who are|recogni[sz]e|identify|identifie|(?<!ce )qui est(?! ecrit| marque| indique| inscrit)|(?<!ce )qui sont|"
             r"c est qui|reconnai|visage|face of|name of the (man|woman|person)|son nom)\b"
         ),
     ),
@@ -318,7 +318,7 @@ def parse_query(text: str, language: str) -> ParsedQuery:
         intent=intent,
         temporal=temporal,
         objects=objects,
-        keywords=[k for k in tokens(text) if k not in _INTENT_WORDS and not _is_object_word(k)],
+        keywords=[k for k in tokens(text) if k not in _INTENT_WORDS],
         seconds_ago=seconds_ago,
         just_passed=just_passed,
     )

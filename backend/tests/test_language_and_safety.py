@@ -58,6 +58,9 @@ def test_intents_en_fr(text, lang, intent, temporal):
 def test_french_ce_qui_est_is_not_identity():
     """Regression (BUG-001): 'qu'est-ce qui est écrit' contains 'qui est'."""
     assert parse_query("Qu'est-ce qui est écrit ?", "fr").intent == "read_text"
+    # ASR sometimes drops "qu'est-ce" (measured in docs/qa/results/asr_eval.md)
+    assert parse_query("qui est écrit sur le panneau.", "fr").intent == "read_text"
+    assert parse_query("Qui est devant moi ?", "fr").intent == "identity"
 
 
 def test_objects_and_keywords():

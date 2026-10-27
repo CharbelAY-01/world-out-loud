@@ -248,3 +248,22 @@ def test_search_hybrid_by_text_and_object(api: Api):
     assert frames["total"] == 1
     frames = api.c.get("/api/v1/frames", params={"text": "Sortie"}, headers=api.admin).json()
     assert frames["total"] == 1
+
+
+def test_named_content_not_seen_abstains_instead_of_reading_another_sign(api: Api):
+    """Regression (BUG-007): 'the elevator sign' must not be answered with a different sign's text."""
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _walk(api, dev, sid, ["exit_sign", "push_door"])
+    a = api.ask(dev, sid, "What did the elevator sign say?")
+    assert a["abstained"] and "elevator" in a["text"] and "PUSH" not in a["text"] and "EXIT" not in a["text"]
+    b = api.ask(dev, sid, "Where did I see the exit sign?")
+    assert "EXIT" in b["text"] and not b["abstained"]
+
+
+def test_where_did_i_see_text_object_found_via_sign_text(api: Api):
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _walk(api, dev, sid, ["toilettes", "blank_wall"])
+    a = api.ask(dev, sid, "Où ai-je vu les toilettes ?", "fr")
+    assert not a["abstained"] and "TOILETTES" in a["text"] and a["text"].startswith("J'ai vu un panneau")
