@@ -15,6 +15,12 @@ function Step($name, [scriptblock]$cmd) {
   if ($LASTEXITCODE -ne 0) { $script:failed += $name; Write-Host "FAIL: $name" -ForegroundColor Red }
   else { Write-Host "PASS: $name" -ForegroundColor Green }
 }
+Set-Location $Root
+Step "source files tracked by git (guards against an over-broad .gitignore)" {
+  $ignored = git ls-files --others --ignored --exclude-standard -- backend/app apps/mobile-pwa/src apps/dashboard/src packages |
+    Where-Object { $_ -notmatch "__pycache__|\.pyc$|node_modules" }
+  if ($ignored) { Write-Host "ignored source files:`n$($ignored -join "`n")"; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }
+}
 Set-Location "$Root\backend"
 Step "ruff lint" { & .\.venv\Scripts\ruff.exe check app tests ..\scripts }
 Step "ruff format" { & .\.venv\Scripts\ruff.exe format --check app tests }
