@@ -269,8 +269,6 @@ async def ingest_ws(ws: WebSocket) -> None:
         s.stream_mime = mime
         epoch = s.stream_epoch
 
-    loop = asyncio.get_running_loop()
-
     def on_frame(session_id: str, img: Any, ts: datetime) -> None:
         st.processor.submit(FrameTask(session_id, img, ts, source="stream"))
 
@@ -334,14 +332,15 @@ async def ingest_ws(ws: WebSocket) -> None:
     except RuntimeError:
         reason = "disconnected"
     finally:
-        stopped = await asyncio.to_thread(st.streams.stop_if_current, sid, ls)
-        if stopped:
+        # Runs in a worker thread and is shielded: cleanup must complete even if this handler is cancelled.
+        def cleanup() -> None:
+            if not st.streams.stop_if_current(sid, ls):
+                return  # a newer connection for this session already took over
             with db_session() as db:
                 s = db.get(StreamSession, sid)
                 if s is not None and s.status == "live":
                     s.status = "interrupted"
-            loop.call_soon(
-                lambda: st.bus.publish(
-                    "stream_status", session_id=sid, live=False, status="interrupted", reason=reason
-                )
-            )
+            st.bus.publish("stream_status", session_id=sid, live=False, status="interrupted", reason=reason)
+
+        with contextlib.suppress(asyncio.CancelledError):
+            await asyncio.shield(asyncio.to_thread(cleanup))
