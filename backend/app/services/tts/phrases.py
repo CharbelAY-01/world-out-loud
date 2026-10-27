@@ -14,6 +14,7 @@ P: dict[str, dict[str, str]] = {
     "en": {
         "not_sure": "I'm not sure.",
         "no_memory": "I'm not sure. I haven't stored any clear views yet. Start the camera and point it around slowly.",
+        "no_memory_live": "I'm not sure. I haven't stored a clear view yet. Hold the phone steady for a few seconds and ask again.",
         "no_text": "I'm not sure. I didn't see any readable text in the {scope}. Try pointing the camera at the text and holding it steady.",
         "text_confident": "{subject} says: “{text}”.",
         "named_text_not_found": "I'm not sure. I didn't see any text mentioning {words} in the {scope}.",
@@ -58,6 +59,7 @@ P: dict[str, dict[str, str]] = {
     "fr": {
         "not_sure": "Je ne suis pas sûr.",
         "no_memory": "Je ne suis pas sûr. Je n'ai encore enregistré aucune vue nette. Démarrez la caméra et balayez lentement.",
+        "no_memory_live": "Je ne suis pas sûr. Je n'ai pas encore enregistré de vue nette. Tenez le téléphone immobile quelques secondes et redemandez.",
         "no_text": "Je ne suis pas sûr. Je n'ai vu aucun texte lisible dans {scope}. Pointez la caméra vers le texte et tenez-la immobile.",
         "text_confident": "{subject} indique : « {text} ».",
         "named_text_not_found": "Je ne suis pas sûr. Je n'ai vu aucun texte mentionnant {words} dans {scope}.",

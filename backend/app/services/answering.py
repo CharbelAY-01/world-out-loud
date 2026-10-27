@@ -94,7 +94,7 @@ def compose_evidence_answer(
     pq: ParsedQuery, rr: RetrievalResult, now: datetime, current_view_max_age_s: float
 ) -> ComposedAnswer:
     lang = pq.language
-    base = {"mode": "evidence", "model": "deterministic-evidence-v1", "intent": pq.intent}
+    base: dict[str, Any] = {"mode": "evidence", "model": "deterministic-evidence-v1", "intent": pq.intent}
 
     if pq.intent == "identity":
         return ComposedAnswer(

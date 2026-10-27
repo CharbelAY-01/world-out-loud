@@ -45,8 +45,11 @@ QUESTIONS = {
     ],
 }
 EN_VOICES = ["Microsoft David Desktop", "Microsoft Zira Desktop"]
-FR_VOICES = [("fr/fr_FR/siwis/medium/fr_FR-siwis-medium", 0), ("fr/fr_FR/upmc/medium/fr_FR-upmc-medium", 0),
-             ("fr/fr_FR/upmc/medium/fr_FR-upmc-medium", 1)]
+FR_VOICES = [
+    ("fr/fr_FR/siwis/medium/fr_FR-siwis-medium", 0),
+    ("fr/fr_FR/upmc/medium/fr_FR-upmc-medium", 0),
+    ("fr/fr_FR/upmc/medium/fr_FR-upmc-medium", 1),
+]
 
 
 def sapi(text: str, voice: str, path: Path) -> None:
@@ -97,9 +100,16 @@ def main() -> int:
                 if not pn.exists():
                     add_noise(p, pn, seed=vi)
                 for path, cond in ((p, "clean"), (pn, "noise_snr10")):
-                    manifest.append({"file": path.name, "language": lang, "text": text, "intent": intent,
-                                     "voice": voice if lang == "en" else f"{voice[0].split('/')[-1]}#{voice[1]}",
-                                     "condition": cond})
+                    manifest.append(
+                        {
+                            "file": path.name,
+                            "language": lang,
+                            "text": text,
+                            "intent": intent,
+                            "voice": voice if lang == "en" else f"{voice[0].split('/')[-1]}#{voice[1]}",
+                            "condition": cond,
+                        }
+                    )
                 print("ok", p.name)
     (OUT / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), "utf-8")
     print(f"{len(manifest)} fixtures -> {OUT}")

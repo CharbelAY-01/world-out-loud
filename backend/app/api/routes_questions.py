@@ -20,6 +20,7 @@ from app.models.orm import Answer, AnswerEvidence, Feedback, ProcessingJob, Stre
 from app.models.orm import Query as QueryRow
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.query_parser import parse_query
+from app.services.tts.phrases import t
 from app.state import AppState
 from app.workers.frame_processor import FrameTask
 
@@ -123,16 +124,21 @@ def _answer_sync(st: AppState, body: QuestionIn) -> str:
     )
     st.bus.publish("answer_stage", session_id=body.session_id, query_id=qid, stage="retrieving")
     on_demand = _ensure_current_view(st, body.session_id, body.text, body.language)
+    st.bus.publish("answer_stage", session_id=body.session_id, query_id=qid, stage="answering")
     with db_session() as db:
+        live = st.streams.get(body.session_id) is not None
         ans, pq, rr, timings = st.answers.answer(
             db, body.session_id, body.text, body.language, datetime.now(UTC)
         )
-        q = db.get(QueryRow, qid)
-        assert q is not None
+        q_row = db.get(QueryRow, qid)
+        assert q_row is not None
         if body.asr_ms:
             timings["asr_ms"] = body.asr_ms
         if on_demand:
             ans.reasons.append("on_demand_capture")
+        if live and "empty_memory" in ans.reasons:  # the camera is already on: don't tell them to start it
+            ans.text = t(body.language, "no_memory_live")
+            ans.reasons.append("stream_live")
         a = Answer(
             query_id=qid,
             text=ans.text,
@@ -160,7 +166,7 @@ def _answer_sync(st: AppState, body: QuestionIn) -> str:
                     used_text=ans.used_text.get(c.frame.id),
                 )
             )
-        q.status = "answered"
+        q_row.status = "answered"
         db.add(
             ProcessingJob(
                 kind="answer",
