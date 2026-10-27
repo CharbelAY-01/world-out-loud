@@ -32,8 +32,9 @@ real-device confirmation outstanding) · **MANUAL TEST REQUIRED** (needs a human
 
 ① The proposal asks for a VLM-written answer. On a CPU-only laptop the default answer mode is the honest
 deterministic evidence-only composer (the project specification requires it as the CPU fallback); the VLM adapter is implemented,
-configurable (`WOL_VLM_BACKEND=smolvlm`) and fail-closed. Its quality/latency is reported from the notebook
-experiments, not claimed beyond them. This is a documented deviation, not a hidden gap.
+configurable (`WOL_VLM_BACKEND=smolvlm`) and fail-closed. Measured locally (notebook 04): SmolVLM-256M takes
+≈9 s per answer on CPU and its outputs are mostly rejected by the verifier (1/15 accepted), so it adds little on CPU;
+larger VLMs require a GPU and remain untested. This is a documented deviation, not a hidden gap.
 
 ## Bonus requirements
 
@@ -64,6 +65,6 @@ experiments, not claimed beyond them. This is a documented deviation, not a hidd
 | REQ-035 | Reconnect with new epoch | `test_stream_ingest_to_hls_and_frames` (epoch+1), streamer backoff unit tests | VERIFIED (synthetic) |
 | REQ-036 | Accessible mobile PWA (WCAG 2.2 AA-aligned) | axe 0 violations (36 scans), keyboard/focus tests, 320–844 px | automated VERIFIED; **screen-reader (TalkBack/VoiceOver/NVDA) MANUAL TEST REQUIRED** |
 | REQ-037 | Installable PWA, offline shell | manifest + service worker served (`/m/manifest.webmanifest`, `/m/sw.js` 200 over HTTPS) | PARTIALLY VERIFIED — install on device MANUAL |
-| REQ-038 | Colab notebooks for experiments (no serving) | `notebooks/` | see `notebooks/README.md` |
+| REQ-038 | Colab notebooks for experiments (no serving) | `notebooks/` 00–06, `notebooks/tools/run_local.py` | PARTIALLY VERIFIED: 00, 01, 03, 04, 06 executed headlessly on this CPU laptop (results in `docs/qa/results/notebooks_local/`); 02, 05 not run; Colab/GPU cells NOT RUN (no Colab session available to the agent) |
 | REQ-039 | CI: lint, types, tests, builds; heavy ML job manual | `.github/workflows/ci.yml`, `ml-tests.yml`; GitHub run 40588359108: backend 116 passed (84% coverage), pip-audit clean, frontend 30+58, mobile E2E 2/2 on Ubuntu | VERIFIED |
 | REQ-040 | Prompt injection in signs treated as data | `test_prompt_injection_sign_is_read_as_data`, VLM `<ocr>` tagging + verifier | VERIFIED |

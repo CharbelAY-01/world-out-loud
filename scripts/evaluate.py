@@ -25,7 +25,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 sys.path.insert(0, str(ROOT / "datasets" / "synthetic_fixtures"))
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
+# set HF_HUB_OFFLINE=1 yourself after models are cached; forcing it here would block first-time downloads
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
 
 import app  # noqa: E402,F401  (sets the Windows OpenMP guard)

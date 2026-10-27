@@ -85,7 +85,7 @@ class AIServices:
                 det_id,
                 det_loader if on.detector_backend == "hf" else None,
                 "Apache-2.0",
-                device=dev,
+                device="cpu",  # detectors are not moved to CUDA,
             )
         )
         st = on.embedding_backend == "sentence-transformers"

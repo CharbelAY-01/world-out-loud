@@ -1,0 +1,13 @@
+family,config,n,recall@1,recall@3,recall@5,mrr,p50_ms
+weights,baseline,27,0.852,1.0,1.0,0.926,15.7
+weights,w:no_recency,27,0.667,0.926,1.0,0.796,14.6
+weights,w:no_lexical,27,0.852,1.0,1.0,0.926,14.1
+weights,w:no_semantic,27,0.778,1.0,1.0,0.889,14.0
+weights,w:no_object,27,0.852,1.0,1.0,0.926,14.3
+weights,w:recency_x2,27,0.852,1.0,1.0,0.914,14.8
+weights,w:semantic_x3,27,0.852,1.0,1.0,0.926,13.9
+knock-out,ko:recency,27,0.667,0.926,1.0,0.796,13.9
+knock-out,ko:lexical,27,0.704,0.963,1.0,0.828,14.1
+knock-out,ko:object,27,0.778,0.926,1.0,0.87,14.9
+knock-out,ko:semantic,27,0.778,1.0,1.0,0.889,1.6
+knock-out,ko:recency+lexical (semantic+object+quality left),27,0.556,0.852,1.0,0.719,13.7

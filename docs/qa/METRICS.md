@@ -89,6 +89,15 @@ the current numbers supersede it — the CIs overlap, so the difference is not c
 short "Qui est devant moi ?" mangled by ASR into non-identity text; those fall back to a description that never
 identifies anyone (fail-safe direction). Synthetic TTS voices are cleaner than real speakers.
 
+## 5b. Optional VLM (SmolVLM-256M, CPU) and fusion ablation — notebooks executed locally
+From `notebooks/04` and `03` run on this laptop (`docs/qa/results/notebooks_local/`):
+* SmolVLM-256M: load 0.8 s, 15 generations p50 8.7 s, p95 17.6 s. Quality was poor (prompt echoes, "red" for a
+  blank wall, English answers to French questions); after BUG-023 the verifier accepts 1/15 outputs, so with the VLM
+  enabled the app still speaks the evidence-only answer almost always. **Conclusion: keep the VLM off on CPU**;
+  SmolVLM2-2.2B / Qwen3-VL-2B are untested (need a GPU — notebook 04 on Colab).
+* Score-fusion ablation (27 queries): baseline R@1 0.852 / MRR 0.926; without recency 0.667 / 0.796; without
+  lexical 0.704 / 0.828; without semantic 0.778 / 0.889; without recency+lexical 0.556 / 0.719 — every signal helps.
+
 ## 6. Tests
 | suite | result |
 |---|---|

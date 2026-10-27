@@ -95,9 +95,9 @@ powershell -ExecutionPolicy Bypass -File scripts\run_checks.ps1 -WithMl     # + 
 backend\.venv\Scripts\python scripts\evaluate.py all                        # metrics -> docs/qa/results/
 ```
 E2E instructions (mobile, dashboard, integrated real-model voice test): [docs/qa/TEST_PLAN.md](docs/qa/TEST_PLAN.md).
-Latest results: backend 116 + 8 real-model tests, mobile 58, dashboard 30 unit tests, mobile/dashboard/integrated
+Latest results: backend 122 + 8 real-model tests, mobile 58, dashboard 30 unit tests, mobile/dashboard/integrated
 Playwright suites passing, axe 0 violations — see [METRICS](docs/qa/METRICS.md) and
-[BUG_LOG](docs/qa/BUG_LOG.md) (22 bugs found by testing and fixed).
+[BUG_LOG](docs/qa/BUG_LOG.md) (24 bugs found by testing and fixed).
 
 ## Colab notebooks (optional experiments)
 `notebooks/00…06` — environment check, model smoke tests, OCR/detection benchmark, embedding/search ablations,

@@ -81,8 +81,8 @@ Dashboard: live HLS with measured delay, timeline with OCR/object overlays, sear
 
 ---
 ## 10 · Testing & results
-* 116 backend tests + 8 real-model tests, 88 frontend unit tests, Playwright E2E incl. **real-model voice test (EN+FR)**.
-* 22 bugs found *by testing* and fixed (e.g. HLS files surviving session end — found by a flaky test under load).
+* 122 backend tests + 8 real-model tests, 88 frontend unit tests, Playwright E2E incl. **real-model voice test (EN+FR)**.
+* 24 bugs found *by testing* and fixed (e.g. HLS files surviving session end — found by a flaky test under load).
 * Speed: answer composition p50 11 ms; ASR ≈0.4 s (base); frame analysis ≈3 s per kept frame on CPU.
 
 **Notes:** Distinguish verified vs manual: real phone, real signs, user feedback are scheduled with consenting testers.

@@ -13,8 +13,8 @@ environment (no phone available to the build agent). Until TEST_CASES §M1 is ex
 | # | gate item | status | evidence |
 |---|---|---|---|
 | 1 | every mandatory + bonus item implemented and traceable | PASS | REQUIREMENTS_TRACEABILITY.md (REQ-001…021) |
-| 2 | no open critical/high security, privacy or data-loss issue | PASS | BUG_LOG (22 fixed incl. BUG-022 privacy; OPEN-001 is performance/medium); pip-audit 0, npm prod audit 0 |
-| 3 | required automated tests pass | PASS | backend 116 (+8 real-model), mobile 58, dashboard 30, Playwright mobile/dashboard/integrated, axe 0 |
+| 2 | no open critical/high security, privacy or data-loss issue | PASS | BUG_LOG (24 fixed incl. BUG-022 privacy; OPEN-001 is performance/medium); pip-audit 0, npm prod audit 0 |
+| 3 | required automated tests pass | PASS | backend 122 (+8 real-model), mobile 58, dashboard 30, Playwright mobile/dashboard/integrated, axe 0 |
 | 4 | real phone ↔ dashboard ↔ server end to end | **MANUAL TEST REQUIRED** | substitute: integrated E2E (fake camera file + fake mic file, real models, EN+FR) |
 | 5 | multilingual speech + OCR answers verified (≥2 languages) | PASS (synthetic voices/scenes) | asr_eval, integrated E2E `en` + `fr` |
 | 6 | privacy/retention, no face recognition, no "safe", abstention | PASS | security/privacy + answer tests, memory eval 0/51 unsafe |

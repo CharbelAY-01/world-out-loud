@@ -44,12 +44,14 @@ Results are **never** written into `docs/qa/results/` by a notebook: the setup c
      secret `GITHUB_TOKEN` (key icon, enable notebook access) and set `REPO_URL`. The token is read with
      `google.colab.userdata.get`, never printed, and removed from `.git/config` after cloning;
    * or upload a zip of the repository (without `.venv`, `node_modules`, `data/`) to `/content`.
-3. Dependencies: the setup cell installs `backend/pyproject.toml`'s pinned base + `ml` dependencies **except
-   `torch`, `torchvision` and `numpy`**, keeping Colab's preinstalled CUDA builds (the repo pins CPU wheels
-   `torch==2.5.1` / `numpy==1.26.4` for the Windows laptop; installing them would remove CUDA or force a
-   runtime restart). The backend package is registered with `pip install --no-deps -e backend`
-   (`--ignore-requires-python`, because the backend declares `<3.13`); imports also work via `sys.path`.
-   If pip ever changes numpy, the cell tells you to restart the session.
+3. Dependencies: the setup cell reads the pins from `backend/pyproject.toml` **at run time** (base + `ml`
+   extra), so it always matches the repository. By default (`PIN_TORCH = False`) it keeps Colab's
+   preinstalled `torch`/`torchvision`, which are built for the VM's CUDA driver (a different torch wheel can
+   lose GPU support); set `PIN_TORCH = True` to install the repo's exact torch pins. The versions actually
+   used are recorded in `environment.json` and in every result's `hardware` block. The backend package is
+   registered with `pip install --no-deps -e backend` (`--ignore-requires-python`, because the backend
+   declares `<3.13`); imports also work via `sys.path`. If pip changes numpy (the repo pins it), the cell
+   tells you to use Runtime → Restart session and re-run.
 4. Set `USE_DRIVE = True` if you want outputs of 00–05 to accumulate in one Drive folder so that 06 can
    summarise them all; otherwise 06 runs the cheap evaluations itself on its own VM.
 
@@ -81,7 +83,21 @@ regenerate them after editing `tools/build_notebooks.py`.
 
 ## Measured runtimes (this laptop, CPU)
 
-MEASURED_RUNTIMES_PLACEHOLDER
+Intel Core (Family 6 Model 189), 8 logical CPUs, 31.5 GB RAM, no GPU, Windows 11, Python 3.11.16, torch
+2.14.1+cpu, transformers 5.21.0, `HF_HUB_OFFLINE=1` (models already cached), executed with
+`tools/run_local.py` on 2026-10-27:
+
+| notebook | wall time | notes |
+|---|---|---|
+| 00 | 9.6 s | |
+| 01 | 22.8 s | cache check 4–5 s; all 5 adapters OK (OCR ≈2.9 s/image, detection ≈1.0 s, Whisper base ≈1.1 s) |
+| 02 | not run locally | an earlier CPU run of the same `eval_vision` took several minutes (OCR p50 ≈2.6 s × 85 calls) |
+| 03 | 144.7 s | `eval_memory` + ingestion + 12 ablation configurations |
+| 04 | 223.4 s | SmolVLM-256M on CPU, 15 generations, p50 8.7 s / p95 17.6 s each; 2B models skipped (no GPU) |
+| 05 | not run locally | repo baseline on CPU: base ≈0.43 s/clip, small ≈1.4 s/clip (80 clips) |
+| 06 | 42.6 s | memory result re-used; ran `eval_asr(["base"])` on the repo fixtures |
+
+Colab runtimes depend on the VM given and are not measured here.
 
 ## Syncing results back (manual)
 

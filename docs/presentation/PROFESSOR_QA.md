@@ -50,7 +50,7 @@ TTS/RTL were not validated.
 **Performance on CPU?** Stream start ≈1 s, dashboard delay ≈2 s, analysis ≈3 s per kept frame, ASR ≈0.5 s (base),
 answer composition ≈11 ms. A question about a sign in view is answered in ≈5–6 s including 3.5 s of speaking.
 
-**What did you test and what not?** 116+8 backend tests, 88 frontend unit tests, Playwright E2E with a fake camera
+**What did you test and what not?** 122+8 backend tests, 88 frontend unit tests, Playwright E2E with a fake camera
 and a real-model voice test in EN/FR, axe accessibility scans. Not yet: real phone, real signs, real voices,
 screen readers, user feedback — listed as manual tests.
 

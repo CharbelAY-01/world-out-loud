@@ -4,3 +4,4 @@ outputs_local/
 .venv-nb/
 .ipynb_checkpoints/
 *.zip
+outputs_local_oldstack/
