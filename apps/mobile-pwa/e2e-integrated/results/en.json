@@ -3,10 +3,10 @@
   "transcript": "What does the sign say? What does the sign say?",
   "transcript_original": "What does the sign say? What does the sign say?",
   "answer": "The sign says: “EXIT”.",
-  "asr_ms": 868,
-  "server_answer_ms": 20.92,
+  "asr_ms": 793.4,
+  "server_answer_ms": 26.28,
   "frames_stored": 1,
-  "live_ms": 1121,
-  "first_text_frame_ms": 7207,
-  "ask_to_answer_ms": 5505
+  "live_ms": 1080,
+  "first_text_frame_ms": 7166,
+  "ask_to_answer_ms": 4954
 }

@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent, type ReactNode, startTransition } from "react";
 import { useNavigate } from "react-router-dom";
 import { Camera, EyeOff, Clock, ShieldAlert, Users, Check } from "lucide-react";
 import { ApiError } from "@wol/shared-types";
@@ -156,8 +156,12 @@ export function PairScreen({ pendingCode }: { pendingCode: string | null }) {
     try {
       const res = await api.pair(c, name.trim() || "Phone");
       clearPendingPair();
-      setAuth(res.token, res.device_id ?? null);
-      nav("/permissions");
+      // one transition: otherwise (React Router 7) the /pair route sees the new token first and
+      // redirects to /home before the navigation to /permissions is applied
+      startTransition(() => {
+        setAuth(res.token, res.device_id ?? null);
+        nav("/permissions");
+      });
     } catch (ex) {
       const st = ex instanceof ApiError ? ex.status : -1;
       setErr(st === 0 ? t("pair.err.network") : st === 429 ? t("pair.err.rate") : st === 400 || st === 422 ? t("pair.err.invalid") : t("pair.err.network"));
