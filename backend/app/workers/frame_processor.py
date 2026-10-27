@@ -290,18 +290,18 @@ class FrameProcessor:
         pre: tuple[Any, list[Any], str | None] | None = None  # (enhancement, ocr results, ocr model)
         reason = decision.reason
         if decision.action == "refresh" and not task.force_keep:
-            fid = decision.duplicate_of
-            pre = self._text_changed(task, decision, fid)
+            dup_id = decision.duplicate_of
+            pre = self._text_changed(task, decision, dup_id)
             if pre is None:
                 st.refreshed += 1
                 now = time.monotonic()
-                if fid and now - self._last_refresh.get(fid, 0.0) > 1.5:
-                    self._last_refresh[fid] = now
+                if dup_id and now - self._last_refresh.get(dup_id, 0.0) > 1.5:
+                    self._last_refresh[dup_id] = now
                     with db_session() as db:
-                        f = db.get(Frame, fid)
+                        f = db.get(Frame, dup_id)
                         if f is not None:
                             f.last_seen_at = task.captured_at
-                return {"status": "refreshed", "frame_id": fid}
+                return {"status": "refreshed", "frame_id": dup_id}
             reason = "new_text"
 
         t0 = time.perf_counter()

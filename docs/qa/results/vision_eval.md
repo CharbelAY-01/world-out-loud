@@ -21,7 +21,7 @@ Enhancement triggered on 27 text images. Enhanced-only OCR vs original: improved
 
 ## Latency (ms, CPU, after warm-up)
 
-- OCR per image: p50 2281.2, p95 2472.4 (n=93)
-- detection per image (both detectors): p50 700.8, p95 844.9 (n=63)
+- OCR per image: p50 2442.0, p95 3504.9 (n=93)
+- detection per image (both detectors): p50 841.8, p95 1072.4 (n=63)
 
 Caveat: synthetic renders are not real photos; real-camera accuracy must be checked on the consented manual test set (MANUAL TEST REQUIRED).
