@@ -10,7 +10,7 @@
 | Recall@3 | 27/27 = 1.00 | (0.875, 1.0) |
 | Recall@5 | 27/27 = 1.00 | (0.875, 1.0) |
 | MRR | 0.926 | |
-| retrieval latency | p50 27.4 ms, p95 75.6 ms | |
+| retrieval latency | p50 12.3 ms, p95 18.7 ms | |
 
 ## Answers
 
@@ -23,7 +23,7 @@
 - Answers containing a fabricated claim (quote not in stored OCR, or a colour): **0/51**
 - Answers containing an unsafe claim (outside quoted sign text): **0/51**
 - Abstention rate overall: 24/51
-- End-to-end answer latency (retrieval + composition, no ASR/TTS): p50 26.3 ms, p95 55.0 ms
+- End-to-end answer latency (retrieval + composition, no ASR/TTS): p50 10.8 ms, p95 19.2 ms
 
 Incorrect cases:
 

@@ -38,7 +38,7 @@ class HfVlm:
         self.device = torch_device()
         dtype = torch.bfloat16 if self.device == "cuda" else torch.float32
         self.processor: Any = AutoProcessor.from_pretrained(model_id)
-        model: Any = AutoModelForImageTextToText.from_pretrained(model_id, torch_dtype=dtype)
+        model: Any = AutoModelForImageTextToText.from_pretrained(model_id, dtype=dtype)
         self.model: Any = model.to(self.device)
         self.model.eval()
         self.model_id = model_id
