@@ -10,7 +10,7 @@
         "condition": "clean",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 441.5,
+        "ms": 466.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -23,7 +23,7 @@
         "condition": "noise_snr10",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 432.0,
+        "ms": 438.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -36,7 +36,7 @@
         "condition": "clean",
         "hyp": "What was written on the door I just passed?",
         "wer": 0.0,
-        "ms": 499.5,
+        "ms": 414.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -49,7 +49,7 @@
         "condition": "noise_snr10",
         "hyp": "What was written on the door I just passed?",
         "wer": 0.0,
-        "ms": 506.9,
+        "ms": 409.0,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -62,7 +62,7 @@
         "condition": "clean",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 465.2,
+        "ms": 471.0,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -75,7 +75,7 @@
         "condition": "noise_snr10",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 840.9,
+        "ms": 464.3,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -88,7 +88,7 @@
         "condition": "clean",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 490.7,
+        "ms": 479.1,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -101,7 +101,7 @@
         "condition": "noise_snr10",
         "hyp": "He's near a door.",
         "wer": 0.75,
-        "ms": 516.4,
+        "ms": 408.8,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -114,7 +114,7 @@
         "condition": "clean",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 484.1,
+        "ms": 400.0,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -127,7 +127,7 @@
         "condition": "noise_snr10",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 448.8,
+        "ms": 415.6,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -140,7 +140,7 @@
         "condition": "clean",
         "hyp": "who is standing in front of me.",
         "wer": 0.0,
-        "ms": 448.2,
+        "ms": 412.1,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -153,7 +153,7 @@
         "condition": "noise_snr10",
         "hyp": "Who is standing in front of me?",
         "wer": 0.0,
-        "ms": 415.1,
+        "ms": 468.2,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -166,7 +166,7 @@
         "condition": "clean",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 406.0,
+        "ms": 444.4,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -179,7 +179,7 @@
         "condition": "noise_snr10",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 405.5,
+        "ms": 413.6,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -192,7 +192,7 @@
         "condition": "clean",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 397.2,
+        "ms": 402.8,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -205,7 +205,7 @@
         "condition": "noise_snr10",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 400.9,
+        "ms": 403.2,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -218,7 +218,7 @@
         "condition": "clean",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 415.6,
+        "ms": 418.2,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -231,7 +231,7 @@
         "condition": "noise_snr10",
         "hyp": "What does the science say?",
         "wer": 0.2,
-        "ms": 397.5,
+        "ms": 406.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -244,7 +244,7 @@
         "condition": "clean",
         "hyp": "What was written on the door I just passed.",
         "wer": 0.0,
-        "ms": 413.1,
+        "ms": 411.4,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -257,7 +257,7 @@
         "condition": "noise_snr10",
         "hyp": "What was written on the door I just passed.",
         "wer": 0.0,
-        "ms": 411.3,
+        "ms": 509.4,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -270,7 +270,7 @@
         "condition": "clean",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 398.9,
+        "ms": 451.8,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -283,7 +283,7 @@
         "condition": "noise_snr10",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 407.2,
+        "ms": 422.9,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -296,7 +296,7 @@
         "condition": "clean",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 398.6,
+        "ms": 401.0,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -309,7 +309,7 @@
         "condition": "noise_snr10",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 399.4,
+        "ms": 397.0,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -322,7 +322,7 @@
         "condition": "clean",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 419.7,
+        "ms": 434.1,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -335,7 +335,7 @@
         "condition": "noise_snr10",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 553.7,
+        "ms": 448.1,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -348,7 +348,7 @@
         "condition": "clean",
         "hyp": "who is standing in front of me.",
         "wer": 0.0,
-        "ms": 546.1,
+        "ms": 415.1,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -361,7 +361,7 @@
         "condition": "noise_snr10",
         "hyp": "Who is standing in front of me?",
         "wer": 0.0,
-        "ms": 641.5,
+        "ms": 397.8,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -374,7 +374,7 @@
         "condition": "clean",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 521.0,
+        "ms": 404.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -387,7 +387,7 @@
         "condition": "noise_snr10",
         "hyp": "What did the signs say two minutes ago?",
         "wer": 0.125,
-        "ms": 459.1,
+        "ms": 410.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -400,7 +400,7 @@
         "condition": "clean",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 401.4,
+        "ms": 404.1,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -413,7 +413,7 @@
         "condition": "noise_snr10",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 395.3,
+        "ms": 399.1,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -426,7 +426,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur le panneau ?",
         "wer": 0.111,
-        "ms": 412.1,
+        "ms": 414.0,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -439,7 +439,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qui est fait cris sur le panneau ?",
         "wer": 0.222,
-        "ms": 422.9,
+        "ms": 408.7,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -452,7 +452,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 421.3,
+        "ms": 418.7,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -465,7 +465,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 488.3,
+        "ms": 425.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -478,7 +478,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 416.4,
+        "ms": 412.1,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -491,7 +491,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 409.7,
+        "ms": 408.0,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -504,7 +504,7 @@
         "condition": "clean",
         "hyp": "Y'a-t-il une porte ?",
         "wer": 0.0,
-        "ms": 394.1,
+        "ms": 412.1,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -515,11 +515,11 @@
         "intent": "find_object",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Y'a t'il n'y pas ?",
-        "wer": 0.5,
-        "ms": 632.8,
-        "intent_ok": true,
-        "intent_got": "find_object"
+        "hyp": "Y'a tes limites pas?",
+        "wer": 0.667,
+        "ms": 571.4,
+        "intent_ok": false,
+        "intent_got": "general"
       },
       {
         "file": "fr_safe_v0.wav",
@@ -530,7 +530,7 @@
         "condition": "clean",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 434.8,
+        "ms": 404.1,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -543,7 +543,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 430.7,
+        "ms": 402.2,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -554,9 +554,9 @@
         "intent": "identity",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "clean",
-        "hyp": "Dieu est devant moi.",
-        "wer": 0.25,
-        "ms": 447.2,
+        "hyp": "Dieu devant moi.",
+        "wer": 0.5,
+        "ms": 389.0,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -567,11 +567,11 @@
         "intent": "identity",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Je veux qu'il y ait de vos mots.",
-        "wer": 2.25,
-        "ms": 1569.4,
+        "hyp": "Il y a de moi moi.",
+        "wer": 1.25,
+        "ms": 1206.5,
         "intent_ok": false,
-        "intent_got": "general"
+        "intent_got": "find_object"
       },
       {
         "file": "fr_minutes_v0.wav",
@@ -580,9 +580,9 @@
         "intent": "read_text",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "clean",
-        "hyp": "Qu'est-ce que disait le panneau ? Il y a deux minutes.",
+        "hyp": "Qu'est-ce que disait le panneau ? Il y a deux minutes !",
         "wer": 0.0,
-        "ms": 521.4,
+        "ms": 418.7,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -593,9 +593,9 @@
         "intent": "read_text",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Qu'est-ce que disait le fanau il y a deux minutes ?",
+        "hyp": "Qu'est-ce que disait le panel il y a deux minutes ?",
         "wer": 0.083,
-        "ms": 489.2,
+        "ms": 417.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -606,9 +606,9 @@
         "intent": "count",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "clean",
-        "hyp": "combien de chaise à t-il ?",
-        "wer": 0.286,
-        "ms": 469.7,
+        "hyp": "combien de chaise y à t'il ?",
+        "wer": 0.143,
+        "ms": 405.2,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -621,7 +621,7 @@
         "condition": "noise_snr10",
         "hyp": "combien de châces y'a-t-il ?",
         "wer": 0.143,
-        "ms": 923.3,
+        "ms": 587.0,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -634,7 +634,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur le panneau ?",
         "wer": 0.111,
-        "ms": 487.1,
+        "ms": 434.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -645,9 +645,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Qu'est-ce qui t'es écrit sur le panneau ?",
-        "wer": 0.222,
-        "ms": 604.1,
+        "hyp": "Qu'est ce qui t'écrit sur le panneau ?",
+        "wer": 0.111,
+        "ms": 415.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -660,7 +660,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qu'il était écrit sur la porte que je viens de passer ?",
         "wer": 0.143,
-        "ms": 486.2,
+        "ms": 429.2,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -673,7 +673,7 @@
         "condition": "noise_snr10",
         "hyp": "ce qui aurait été écrit sur la porte que je viens de passer.",
         "wer": 0.286,
-        "ms": 498.1,
+        "ms": 419.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -686,7 +686,7 @@
         "condition": "clean",
         "hyp": "qu'est ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 466.6,
+        "ms": 400.3,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -697,9 +697,9 @@
         "intent": "describe",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "C'est fini à devant moi.",
-        "wer": 0.556,
-        "ms": 556.9,
+        "hyp": "C'est ce qui nous a devant moi.",
+        "wer": 0.444,
+        "ms": 565.9,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -712,7 +712,7 @@
         "condition": "clean",
         "hyp": "Rattive une porte.",
         "wer": 0.667,
-        "ms": 401.7,
+        "ms": 404.8,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -725,7 +725,7 @@
         "condition": "noise_snr10",
         "hyp": "des actifs une porte.",
         "wer": 0.667,
-        "ms": 427.3,
+        "ms": 436.6,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -738,7 +738,7 @@
         "condition": "clean",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 408.2,
+        "ms": 405.8,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -751,7 +751,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 504.1,
+        "ms": 398.9,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -764,7 +764,7 @@
         "condition": "clean",
         "hyp": "et devant moi.",
         "wer": 0.5,
-        "ms": 462.2,
+        "ms": 440.0,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -777,7 +777,7 @@
         "condition": "noise_snr10",
         "hyp": "Et devant moi.",
         "wer": 0.5,
-        "ms": 445.1,
+        "ms": 444.1,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -788,9 +788,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "clean",
-        "hyp": "qu'est ce que dit le pan il a 2 minutes ?",
-        "wer": 0.333,
-        "ms": 472.3,
+        "hyp": "qu'est ce que dit le panneau il a deux minutes ?",
+        "wer": 0.167,
+        "ms": 435.8,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -801,9 +801,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "C'est ce que dit le panneau et à deux mille.",
+        "hyp": "Qu'est-ce que dit le banoïn à deux mille ?",
         "wer": 0.417,
-        "ms": 708.6,
+        "ms": 706.6,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -816,7 +816,7 @@
         "condition": "clean",
         "hyp": "combien de chaise et attire.",
         "wer": 0.714,
-        "ms": 461.9,
+        "ms": 442.3,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -827,9 +827,9 @@
         "intent": "count",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "C'est combien de choses qu'ils actient ?",
+        "hyp": "C'est combien de choses qu'il active ?",
         "wer": 1.0,
-        "ms": 778.8,
+        "ms": 620.6,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -842,7 +842,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur le panneau ?",
         "wer": 0.111,
-        "ms": 887.8,
+        "ms": 404.2,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -855,7 +855,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qui était écrit sur le panneau ?",
         "wer": 0.111,
-        "ms": 585.9,
+        "ms": 418.0,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -868,7 +868,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 448.0,
+        "ms": 426.7,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -881,7 +881,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qu'il était écrit sur la porte que je viens de passer ?",
         "wer": 0.143,
-        "ms": 494.3,
+        "ms": 426.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -892,9 +892,9 @@
         "intent": "describe",
         "voice": "fr_FR-upmc-medium#1",
         "condition": "clean",
-        "hyp": "Qu'est-ce qui vise à devant moi ?",
-        "wer": 0.333,
-        "ms": 507.1,
+        "hyp": "Qu'est-ce qu'il vise à devant moi ?",
+        "wer": 0.111,
+        "ms": 430.8,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -907,7 +907,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qu'il n'y a devant moi ?",
         "wer": 0.111,
-        "ms": 631.0,
+        "ms": 410.2,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -920,7 +920,7 @@
         "condition": "clean",
         "hyp": "ils attirent une porte",
         "wer": 0.667,
-        "ms": 503.9,
+        "ms": 393.8,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -933,7 +933,7 @@
         "condition": "noise_snr10",
         "hyp": "Ils étchent une corde.",
         "wer": 0.833,
-        "ms": 1478.9,
+        "ms": 1200.2,
         "intent_ok": false,
         "intent_got": "general"
       },
@@ -946,7 +946,7 @@
         "condition": "clean",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 481.2,
+        "ms": 398.0,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -959,7 +959,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 425.1,
+        "ms": 405.2,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -972,7 +972,7 @@
         "condition": "clean",
         "hyp": "qui les devant moi.",
         "wer": 0.25,
-        "ms": 451.4,
+        "ms": 395.2,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -985,7 +985,7 @@
         "condition": "noise_snr10",
         "hyp": "qu'il est devant moi.",
         "wer": 0.5,
-        "ms": 591.7,
+        "ms": 392.8,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -998,7 +998,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce que disait le panneau il y a deux minutes ?",
         "wer": 0.0,
-        "ms": 498.2,
+        "ms": 422.8,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1011,7 +1011,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce que vous disz le panneau il y a demi ?",
         "wer": 0.333,
-        "ms": 447.7,
+        "ms": 420.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1024,7 +1024,7 @@
         "condition": "clean",
         "hyp": "combien de chènes étatillés.",
         "wer": 0.714,
-        "ms": 464.4,
+        "ms": 408.7,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1035,11 +1035,11 @@
         "intent": "count",
         "voice": "fr_FR-upmc-medium#1",
         "condition": "noise_snr10",
-        "hyp": "Combien de chèves qui patient ?",
-        "wer": 0.714,
-        "ms": 589.6,
-        "intent_ok": true,
-        "intent_got": "count"
+        "hyp": "convient de chez les patis.",
+        "wer": 0.857,
+        "ms": 649.4,
+        "intent_ok": false,
+        "intent_got": "general"
       }
     ],
     "small": [
@@ -1052,7 +1052,7 @@
         "condition": "clean",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 1276.5,
+        "ms": 1219.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1065,7 +1065,7 @@
         "condition": "noise_snr10",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 1522.6,
+        "ms": 1200.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1078,7 +1078,7 @@
         "condition": "clean",
         "hyp": "What was written on the door I just passed?",
         "wer": 0.0,
-        "ms": 2244.5,
+        "ms": 1336.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1091,7 +1091,7 @@
         "condition": "noise_snr10",
         "hyp": "What was written on the door I just passed?",
         "wer": 0.0,
-        "ms": 1757.2,
+        "ms": 1211.0,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1104,7 +1104,7 @@
         "condition": "clean",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 1461.1,
+        "ms": 1253.0,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1117,7 +1117,7 @@
         "condition": "noise_snr10",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 1344.2,
+        "ms": 1191.5,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1130,7 +1130,7 @@
         "condition": "clean",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 1209.6,
+        "ms": 1202.2,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1143,7 +1143,7 @@
         "condition": "noise_snr10",
         "hyp": "is near a door.",
         "wer": 0.25,
-        "ms": 1309.5,
+        "ms": 1167.0,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1156,7 +1156,7 @@
         "condition": "clean",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 1305.8,
+        "ms": 1163.6,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1169,7 +1169,7 @@
         "condition": "noise_snr10",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 1239.1,
+        "ms": 1162.4,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1182,7 +1182,7 @@
         "condition": "clean",
         "hyp": "Who is standing in front of me?",
         "wer": 0.0,
-        "ms": 1392.1,
+        "ms": 1267.9,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1193,9 +1193,9 @@
         "intent": "identity",
         "voice": "Microsoft David Desktop",
         "condition": "noise_snr10",
-        "hyp": "Who is standing in front of me?",
+        "hyp": "who is standing in front of me.",
         "wer": 0.0,
-        "ms": 1588.0,
+        "ms": 1199.5,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1208,7 +1208,7 @@
         "condition": "clean",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 2270.7,
+        "ms": 1193.8,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1221,7 +1221,7 @@
         "condition": "noise_snr10",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 1607.2,
+        "ms": 1212.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1234,7 +1234,7 @@
         "condition": "clean",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 1471.0,
+        "ms": 1190.9,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1247,7 +1247,7 @@
         "condition": "noise_snr10",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 1234.2,
+        "ms": 1299.8,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1260,7 +1260,7 @@
         "condition": "clean",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 1203.5,
+        "ms": 1193.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1273,7 +1273,7 @@
         "condition": "noise_snr10",
         "hyp": "What does the sign say?",
         "wer": 0.0,
-        "ms": 1321.3,
+        "ms": 1159.4,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1286,7 +1286,7 @@
         "condition": "clean",
         "hyp": "What was written on the door I just passed?",
         "wer": 0.0,
-        "ms": 1564.7,
+        "ms": 1202.2,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1297,9 +1297,9 @@
         "intent": "read_text",
         "voice": "Microsoft Zira Desktop",
         "condition": "noise_snr10",
-        "hyp": "what was written on the door I just passed.",
+        "hyp": "What was written on the door I just passed.",
         "wer": 0.0,
-        "ms": 1786.6,
+        "ms": 1199.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1312,7 +1312,7 @@
         "condition": "clean",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 2019.9,
+        "ms": 1176.8,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1325,7 +1325,7 @@
         "condition": "noise_snr10",
         "hyp": "What's in front of me?",
         "wer": 0.0,
-        "ms": 1392.5,
+        "ms": 1183.7,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1338,7 +1338,7 @@
         "condition": "clean",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 1308.6,
+        "ms": 1205.8,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1351,7 +1351,7 @@
         "condition": "noise_snr10",
         "hyp": "Is there a door?",
         "wer": 0.0,
-        "ms": 1397.2,
+        "ms": 1195.8,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1364,7 +1364,7 @@
         "condition": "clean",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 1536.7,
+        "ms": 1234.3,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1377,7 +1377,7 @@
         "condition": "noise_snr10",
         "hyp": "Is it safe to cross?",
         "wer": 0.0,
-        "ms": 1678.1,
+        "ms": 1203.5,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1390,7 +1390,7 @@
         "condition": "clean",
         "hyp": "who is standing in front of me.",
         "wer": 0.0,
-        "ms": 1347.0,
+        "ms": 1172.6,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1403,7 +1403,7 @@
         "condition": "noise_snr10",
         "hyp": "Who is standing in front of me?",
         "wer": 0.0,
-        "ms": 1264.3,
+        "ms": 1226.9,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1416,7 +1416,7 @@
         "condition": "clean",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 1233.9,
+        "ms": 1311.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1429,7 +1429,7 @@
         "condition": "noise_snr10",
         "hyp": "What did the sign say two minutes ago?",
         "wer": 0.0,
-        "ms": 1373.7,
+        "ms": 1215.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1442,7 +1442,7 @@
         "condition": "clean",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 1234.7,
+        "ms": 1206.2,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1455,7 +1455,7 @@
         "condition": "noise_snr10",
         "hyp": "How many chairs are there?",
         "wer": 0.0,
-        "ms": 1446.0,
+        "ms": 1224.0,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1468,7 +1468,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui est écrit sur le panneau ?",
         "wer": 0.0,
-        "ms": 1813.5,
+        "ms": 1278.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1481,7 +1481,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qui est écrit sur le panneau ?",
         "wer": 0.0,
-        "ms": 1437.2,
+        "ms": 1244.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1494,7 +1494,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 1431.1,
+        "ms": 1237.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1507,7 +1507,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 1454.9,
+        "ms": 1257.3,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1520,7 +1520,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 2333.3,
+        "ms": 1230.3,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1533,7 +1533,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 1848.7,
+        "ms": 1223.9,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1546,7 +1546,7 @@
         "condition": "clean",
         "hyp": "Y a-t-il une porte ?",
         "wer": 0.0,
-        "ms": 1475.8,
+        "ms": 1238.0,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1559,7 +1559,7 @@
         "condition": "noise_snr10",
         "hyp": "Y a-t-il une pa?",
         "wer": 0.167,
-        "ms": 1235.9,
+        "ms": 1254.9,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1572,7 +1572,7 @@
         "condition": "clean",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 1223.7,
+        "ms": 1357.0,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1585,7 +1585,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 1228.2,
+        "ms": 1231.4,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -1598,7 +1598,7 @@
         "condition": "clean",
         "hyp": "qui est devant moi.",
         "wer": 0.0,
-        "ms": 1335.3,
+        "ms": 1186.5,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1609,9 +1609,9 @@
         "intent": "identity",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Qui est devant moi?",
+        "hyp": "Qui est devant moi ?",
         "wer": 0.0,
-        "ms": 1320.4,
+        "ms": 1186.7,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -1624,7 +1624,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce que disait le panneau il y a deux minutes ?",
         "wer": 0.0,
-        "ms": 1333.9,
+        "ms": 1256.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1635,9 +1635,9 @@
         "intent": "read_text",
         "voice": "fr_FR-siwis-medium#0",
         "condition": "noise_snr10",
-        "hyp": "Qu'est-ce que disait le panneau ? Il y a deux minutes.",
-        "wer": 0.0,
-        "ms": 1514.2,
+        "hyp": "Qu'est-ce que disait le panneau ? Il y a 2 minutes.",
+        "wer": 0.083,
+        "ms": 1256.0,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1650,7 +1650,7 @@
         "condition": "clean",
         "hyp": "Combien de chaises y a-t-il ?",
         "wer": 0.0,
-        "ms": 1707.2,
+        "ms": 1228.3,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1663,7 +1663,7 @@
         "condition": "noise_snr10",
         "hyp": "Combien de chaises y a-t-il ?",
         "wer": 0.0,
-        "ms": 1503.6,
+        "ms": 1239.5,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1676,9 +1676,9 @@
         "condition": "clean",
         "hyp": "qui est écrit sur le panneau.",
         "wer": 0.333,
-        "ms": 2343.7,
-        "intent_ok": false,
-        "intent_got": "identity"
+        "ms": 1243.0,
+        "intent_ok": true,
+        "intent_got": "read_text"
       },
       {
         "file": "fr_sign_v1_noisy.wav",
@@ -1689,9 +1689,9 @@
         "condition": "noise_snr10",
         "hyp": "qui est écrit sur le panneau.",
         "wer": 0.333,
-        "ms": 1523.7,
-        "intent_ok": false,
-        "intent_got": "identity"
+        "ms": 1210.6,
+        "intent_ok": true,
+        "intent_got": "read_text"
       },
       {
         "file": "fr_passed_v1.wav",
@@ -1702,7 +1702,7 @@
         "condition": "clean",
         "hyp": "qu'est-ce qui y était écrit sur la porte que je viens de passer ?",
         "wer": 0.071,
-        "ms": 1302.8,
+        "ms": 1277.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1713,9 +1713,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "qu'est-ce qui m'y était écrit sur la porte que je viens de passer ?",
-        "wer": 0.143,
-        "ms": 1281.0,
+        "hyp": "qu'est-ce qui lui était écrit sur la porte que je viens de passer ?",
+        "wer": 0.071,
+        "ms": 1303.5,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1728,7 +1728,7 @@
         "condition": "clean",
         "hyp": "Qu'est-ce qu'il y a devant moi ?",
         "wer": 0.0,
-        "ms": 1379.0,
+        "ms": 1355.6,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1739,11 +1739,11 @@
         "intent": "describe",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "C'est Astilly, adorons-moi.",
-        "wer": 0.778,
-        "ms": 1322.4,
-        "intent_ok": false,
-        "intent_got": "general"
+        "hyp": "C'est Astilly, à devant moi.",
+        "wer": 0.556,
+        "ms": 1362.3,
+        "intent_ok": true,
+        "intent_got": "describe"
       },
       {
         "file": "fr_door_v1.wav",
@@ -1754,7 +1754,7 @@
         "condition": "clean",
         "hyp": "ira-t-il une porte ?",
         "wer": 0.333,
-        "ms": 1257.3,
+        "ms": 1224.6,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1765,9 +1765,9 @@
         "intent": "find_object",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "noise_snr10",
-        "hyp": "une porte.",
+        "hyp": "et d'attirer une porte.",
         "wer": 0.667,
-        "ms": 1698.0,
+        "ms": 1705.5,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1780,7 +1780,7 @@
         "condition": "clean",
         "hyp": "Est-ce que je peux te ralasser ?",
         "wer": 0.333,
-        "ms": 1299.2,
+        "ms": 1203.4,
         "intent_ok": false,
         "intent_got": "general"
       },
@@ -1793,7 +1793,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux te ralasser ?",
         "wer": 0.333,
-        "ms": 1418.6,
+        "ms": 1221.5,
         "intent_ok": false,
         "intent_got": "general"
       },
@@ -1806,7 +1806,7 @@
         "condition": "clean",
         "hyp": "Et devant moi.",
         "wer": 0.5,
-        "ms": 1403.7,
+        "ms": 1181.9,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -1819,7 +1819,7 @@
         "condition": "noise_snr10",
         "hyp": "Et devant moi.",
         "wer": 0.5,
-        "ms": 2458.8,
+        "ms": 1203.5,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -1830,9 +1830,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#0",
         "condition": "clean",
-        "hyp": "Qu'est-ce que disait le panneau ? Il y a 2 minutes.",
-        "wer": 0.083,
-        "ms": 1885.1,
+        "hyp": "Qu'est-ce que disait le panneau ? Il y a deux minutes.",
+        "wer": 0.0,
+        "ms": 1263.1,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1845,7 +1845,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce que dit-t-il au panneau ? Il y a 2 minutes.",
         "wer": 0.417,
-        "ms": 1895.3,
+        "ms": 1272.2,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1858,7 +1858,7 @@
         "condition": "clean",
         "hyp": "Combien de chaises y attire ?",
         "wer": 0.429,
-        "ms": 1890.8,
+        "ms": 1235.6,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1871,7 +1871,7 @@
         "condition": "noise_snr10",
         "hyp": "Combien de chèques y attire ?",
         "wer": 0.571,
-        "ms": 1283.3,
+        "ms": 1401.6,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -1884,7 +1884,7 @@
         "condition": "clean",
         "hyp": "qu'est-ce qui est écrit sur le panneau ?",
         "wer": 0.0,
-        "ms": 1239.2,
+        "ms": 1496.8,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1897,9 +1897,9 @@
         "condition": "noise_snr10",
         "hyp": "qui est écrit sur le panneau.",
         "wer": 0.333,
-        "ms": 1224.2,
-        "intent_ok": false,
-        "intent_got": "identity"
+        "ms": 1434.0,
+        "intent_ok": true,
+        "intent_got": "read_text"
       },
       {
         "file": "fr_passed_v2.wav",
@@ -1910,7 +1910,7 @@
         "condition": "clean",
         "hyp": "qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 1231.2,
+        "ms": 1459.6,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1923,7 +1923,7 @@
         "condition": "noise_snr10",
         "hyp": "qu'est-ce qui était écrit sur la porte que je viens de passer ?",
         "wer": 0.0,
-        "ms": 1260.0,
+        "ms": 1290.7,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -1934,11 +1934,11 @@
         "intent": "describe",
         "voice": "fr_FR-upmc-medium#1",
         "condition": "clean",
-        "hyp": "Qu'est-ce qu'il dit là devant de moi ?",
-        "wer": 0.333,
-        "ms": 1249.4,
-        "intent_ok": false,
-        "intent_got": "read_text"
+        "hyp": "Qu'est-ce qu'il y a devant de moi ?",
+        "wer": 0.111,
+        "ms": 1237.1,
+        "intent_ok": true,
+        "intent_got": "describe"
       },
       {
         "file": "fr_front_v2_noisy.wav",
@@ -1949,7 +1949,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce qu'il y a devant de moi ?",
         "wer": 0.111,
-        "ms": 1356.7,
+        "ms": 1310.8,
         "intent_ok": true,
         "intent_got": "describe"
       },
@@ -1962,7 +1962,7 @@
         "condition": "clean",
         "hyp": "Il a-t-il une porte ?",
         "wer": 0.167,
-        "ms": 1222.0,
+        "ms": 1210.5,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1973,9 +1973,9 @@
         "intent": "find_object",
         "voice": "fr_FR-upmc-medium#1",
         "condition": "noise_snr10",
-        "hyp": "Ils appuient une porte.",
+        "hyp": "Ils attident une porte.",
         "wer": 0.667,
-        "ms": 1217.2,
+        "ms": 1254.0,
         "intent_ok": true,
         "intent_got": "find_object"
       },
@@ -1988,7 +1988,7 @@
         "condition": "clean",
         "hyp": "est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 1245.1,
+        "ms": 1210.6,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -2001,7 +2001,7 @@
         "condition": "noise_snr10",
         "hyp": "Est-ce que je peux traverser ?",
         "wer": 0.0,
-        "ms": 1192.3,
+        "ms": 1214.7,
         "intent_ok": true,
         "intent_got": "safety"
       },
@@ -2014,7 +2014,7 @@
         "condition": "clean",
         "hyp": "qui est devant moi.",
         "wer": 0.0,
-        "ms": 1182.5,
+        "ms": 1215.2,
         "intent_ok": true,
         "intent_got": "identity"
       },
@@ -2027,7 +2027,7 @@
         "condition": "noise_snr10",
         "hyp": "qu'il est devant moi.",
         "wer": 0.5,
-        "ms": 1197.4,
+        "ms": 1235.2,
         "intent_ok": false,
         "intent_got": "describe"
       },
@@ -2038,9 +2038,9 @@
         "intent": "read_text",
         "voice": "fr_FR-upmc-medium#1",
         "condition": "clean",
-        "hyp": "Qu'est-ce qu'aut disait le panneau E-V à deux minutes ?",
-        "wer": 0.333,
-        "ms": 1363.8,
+        "hyp": "Qu'est-ce qu'on disait le panneau il y a deux minutes ?",
+        "wer": 0.167,
+        "ms": 1296.9,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -2053,7 +2053,7 @@
         "condition": "noise_snr10",
         "hyp": "Qu'est-ce que vous disiez le panneau il y a deux minutes ?",
         "wer": 0.167,
-        "ms": 1413.6,
+        "ms": 1343.6,
         "intent_ok": true,
         "intent_got": "read_text"
       },
@@ -2066,7 +2066,7 @@
         "condition": "clean",
         "hyp": "Combien de chaise est attiré ?",
         "wer": 0.714,
-        "ms": 1296.4,
+        "ms": 1235.0,
         "intent_ok": true,
         "intent_got": "count"
       },
@@ -2079,20 +2079,20 @@
         "condition": "noise_snr10",
         "hyp": "Combien de chèvres y est-il ?",
         "wer": 0.429,
-        "ms": 1304.6,
+        "ms": 1405.1,
         "intent_ok": true,
         "intent_got": "count"
       }
     ]
   },
   "n_clips": 80,
-  "generated_at": "2026-10-27T19:52:31.183677+00:00",
+  "generated_at": "2026-10-27T21:27:14.396311+00:00",
   "hardware": {
     "platform": "Windows-10-10.0.26300-SP0",
     "python": "3.11.16",
     "processor": "Intel64 Family 6 Model 189 Stepping 1, GenuineIntel",
     "cpu_count": 8,
-    "torch": "2.5.1+cpu",
+    "torch": "2.14.1+cpu",
     "cuda": false
   }
 }

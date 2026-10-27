@@ -12,7 +12,7 @@ Everything runs locally on CPU with free, open weights from the Hugging Face Hub
 | Text embeddings | `sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2` | Apache-2.0 | 384-d, EN/FR in one space |
 | Image embeddings | `sentence-transformers/clip-ViT-B-32` (image) + `clip-ViT-B-32-multilingual-v1` (query text) | MIT / Apache-2.0 | 512-d CLIP space |
 | Text-embedding fallback | `hashing-trigram-256-v1` (in-repo) | — | deterministic, lexical only; used in CI |
-| ASR | faster-whisper `base` (`Systran/faster-whisper-base`), int8, beam 1, VAD | MIT | `small` available; base chosen from measurements |
+| ASR | faster-whisper `base` (`Systran/faster-whisper-base`), int8, beam 1, VAD | MIT | `small` is better for French (WER 0.13 vs 0.21) at 3× latency; base is the default |
 | VLM (optional, OFF by default) | `HuggingFaceTB/SmolVLM-256M-Instruct`; candidates `SmolVLM2-2.2B-Instruct`, `Qwen/Qwen3-VL-2B-Instruct` | Apache-2.0 | larger ones intended for Colab GPU experiments |
 | Face redaction | OpenCV Haar frontal face cascade | BSD/Apache (OpenCV) | **detection only, to blur stored frames; never recognition** |
 | TTS | Browser Web Speech API on the phone | device voices | availability varies by device; text fallback always shown |
