@@ -56,7 +56,7 @@ class SentenceTransformerTextEmbedder:
 
         self.model: Any = SentenceTransformer(model_id, device="cpu")
         self.space = model_id
-        self.dim = int(self.model.get_sentence_embedding_dimension())
+        self.dim = int(self.model.get_embedding_dimension())
 
     def encode(self, texts: list[str]) -> np.ndarray:
         return l2n(self.model.encode(texts, convert_to_numpy=True, normalize_embeddings=True))
