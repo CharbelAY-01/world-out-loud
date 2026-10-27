@@ -1,0 +1,53 @@
+# --- secrets & local config ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+certs/
+# --- runtime data (frames, recordings, DB, indices, generated passwords) ---
+data/
+.smoke/
+*.sqlite3
+*.sqlite3-*
+*.faiss
+# --- python ---
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+# --- node / frontend ---
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+# --- models & large media (never commit weights or real recordings) ---
+models/
+*.safetensors
+*.bin
+*.onnx
+*.pt
+*.mp4
+*.webm
+*.wav
+*.m4a
+!datasets/synthetic_fixtures/**/*.webm
+!datasets/synthetic_fixtures/**/*.wav
+# --- logs ---
+*.log
+.ml_install.log
+.model_download.log
+# --- notebooks outputs ---
+notebooks/outputs/
+.ipynb_checkpoints/
+# --- OS/editor ---
+.DS_Store
+Thumbs.db
+.idea/

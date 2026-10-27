@@ -1,0 +1,217 @@
+"""FastAPI application factory for World Out Loud."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import secrets
+import threading
+import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+
+from app.api import routes_auth, routes_questions, routes_sessions, routes_system
+from app.auth.security import RateLimiter, hash_password
+from app.core.config import REPO_ROOT, Settings, get_settings
+from app.core.events import EventBus
+from app.core.logging import configure_logging
+from app.core.media import MediaStore
+from app.database.base import db_session, init_engine
+from app.models.orm import EmbeddingRecord
+from app.services.answering import AnswerService
+from app.services.container import AIServices
+from app.services.embeddings.vector_store import VectorStore
+from app.services.retention.service import cleanup_orphans, get_retention_hours, purge_expired
+from app.services.safety.proactive import ProactiveConfig, ProactiveEngine
+from app.services.streaming.manager import StreamManager
+from app.state import AppState, set_state
+from app.workers.frame_processor import FrameProcessor
+
+logger = logging.getLogger("wol")
+
+
+def run_migrations(db_url: str) -> None:
+    from alembic import command
+    from alembic.config import Config
+
+    backend = Path(__file__).resolve().parents[1]
+    cfg = Config(str(backend / "alembic.ini"))
+    cfg.set_main_option("script_location", str(backend / "alembic"))
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    cfg.attributes["configure_logger"] = False
+    command.upgrade(cfg, "head")
+
+
+def _admin_hash(s: Settings) -> str:
+    if s.admin_password:
+        return hash_password(s.admin_password)
+    pw_file = s.data_dir / "ADMIN_PASSWORD.txt"
+    if pw_file.exists():
+        pw = pw_file.read_text("utf-8").strip()
+    else:
+        pw = secrets.token_urlsafe(12)
+        pw_file.write_text(pw + "\n", "utf-8")
+    logger.warning("WOL_ADMIN_PASSWORD not set; using generated password stored in %s", pw_file)
+    return hash_password(pw)
+
+
+def _secret_key(s: Settings) -> None:
+    """Persist a generated media-signing key so signed URLs survive restarts (never committed)."""
+    import os
+
+    if os.environ.get("WOL_SECRET_KEY"):
+        return
+    f = s.data_dir / "SECRET_KEY.txt"
+    if f.exists():
+        s.secret_key = f.read_text("utf-8").strip()
+    else:
+        f.write_text(s.secret_key, "utf-8")
+
+
+def build_state(s: Settings) -> AppState:
+    s.ensure_dirs()
+    _secret_key(s)
+    init_engine(s.db_url)
+    run_migrations(s.db_url)
+    media = MediaStore(s.media_dir)
+    vectors = VectorStore(s.index_dir)
+    services = AIServices(s, vectors)
+    with db_session() as db:
+        for modality, space, dim in db.execute(
+            select(EmbeddingRecord.modality, EmbeddingRecord.space, EmbeddingRecord.dim).distinct()
+        ).all():
+            vectors.get(modality, space, dim).reconcile(db)
+    bus = EventBus()
+    proactive = ProactiveEngine(
+        ProactiveConfig(
+            cooldown_s=s.proactive_cooldown_s,
+            global_min_interval_s=s.proactive_global_min_interval_s,
+            door_threshold=s.proactive_door_threshold,
+            text_min_conf=s.proactive_text_min_conf,
+        )
+    )
+    processor = FrameProcessor(s, services, media, bus, proactive)
+    streams = StreamManager(
+        hls_root=s.hls_dir,
+        ffmpeg=s.ffmpeg_path,
+        analysis_fps=s.analysis_fps,
+        segment_s=s.hls_segment_seconds,
+        list_size=s.hls_list_size,
+        chunk_queue=s.stream_chunk_queue,
+    )
+    return AppState(
+        settings=s,
+        media=media,
+        vectors=vectors,
+        services=services,
+        bus=bus,
+        processor=processor,
+        streams=streams,
+        answers=AnswerService(s, services, media.resolve),
+        limiter=RateLimiter(),
+        admin_password_hash=_admin_hash(s),
+        started_at=time.time(),
+    )
+
+
+async def _retention_loop(st: AppState) -> None:
+    while True:
+        await asyncio.sleep(st.settings.retention_sweep_seconds)
+        try:
+
+            def sweep() -> None:
+                with db_session() as db:
+                    rep = purge_expired(
+                        db, st.media, st.vectors, get_retention_hours(db, st.settings.retention_hours)
+                    )
+                    cleanup_orphans(db, st.media)
+                    if rep.frames or rep.sessions:
+                        st.bus.publish("retention_purge", audience="admin", **rep.as_dict())
+
+            await asyncio.to_thread(sweep)
+        except Exception:
+            logger.exception("retention sweep failed")
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    s = settings or get_settings()
+    configure_logging()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        st = build_state(s)
+        st.bus.bind(asyncio.get_running_loop())
+        set_state(st)
+        st.processor.start()
+        if s.preload_models:
+            threading.Thread(target=st.services.preload, name="preload", daemon=True).start()
+        sweeper = asyncio.create_task(_retention_loop(st))
+        logger.info("World Out Loud backend ready")
+        try:
+            yield
+        finally:
+            sweeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await sweeper
+            await asyncio.to_thread(st.streams.stop_all)
+            await asyncio.to_thread(st.processor.stop)
+            set_state(None)
+
+    app = FastAPI(
+        title="World Out Loud API",
+        version="0.1.0-poc",
+        lifespan=lifespan,
+        description="Assistive vision + multimedia memory proof of concept. "
+        "Never a replacement for a white cane or guide dog.",
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=s.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):  # type: ignore[no-untyped-def]
+        resp: Response = await call_next(request)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
+        return resp
+
+    for r in (routes_system.router, routes_auth.router, routes_sessions.router, routes_questions.router):
+        app.include_router(r)
+
+    # Serve built frontends (single-origin HTTPS demo). Dev uses the Vite servers instead.
+    for mount, folder in (("/m", "mobile-pwa"), ("/dashboard", "dashboard")):
+        dist = REPO_ROOT / "apps" / folder / "dist"
+        if dist.exists():
+            index = dist / "index.html"
+
+            def spa(path: str, _dist: Path = dist, _index: Path = index) -> FileResponse:
+                candidate = (_dist / path).resolve()
+                if path and candidate.is_relative_to(_dist.resolve()) and candidate.is_file():
+                    return FileResponse(candidate)
+                return FileResponse(_index)
+
+            app.mount(f"{mount}/assets", StaticFiles(directory=dist / "assets"), name=f"{folder}-assets")
+            app.add_api_route(f"{mount}/{{path:path}}", spa, methods=["GET"], include_in_schema=False)
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        return RedirectResponse("/dashboard/" if (REPO_ROOT / "apps/dashboard/dist").exists() else "/docs")
+
+    return app
+
+
+app = create_app()  # uvicorn app.main:app

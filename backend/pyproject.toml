@@ -1,0 +1,79 @@
+[project]
+name = "world-out-loud-backend"
+version = "0.1.0"
+description = "World Out Loud - AI vision and multimedia memory assistant (proof of concept backend)"
+requires-python = ">=3.11,<3.13"
+license = { text = "See LICENSE_DECISION.md" }
+dependencies = [
+  "fastapi==0.115.12",
+  "uvicorn[standard]==0.34.2",
+  "pydantic==2.11.4",
+  "pydantic-settings==2.9.1",
+  "sqlalchemy==2.0.40",
+  "alembic==1.15.2",
+  "python-multipart==0.0.20",
+  "numpy==1.26.4",
+  "opencv-python-headless==4.10.0.84",
+  "pillow==11.2.1",
+  "imagehash==4.3.2",
+  "faiss-cpu==1.11.0",
+  "imageio-ffmpeg==0.6.0",
+  "cryptography==44.0.3",
+  "httpx==0.28.1",
+]
+
+[project.optional-dependencies]
+# Heavy, model-backed adapters. CI runs without these and uses deterministic test doubles.
+ml = [
+  "torch==2.5.1",
+  "torchvision==0.20.1",
+  "transformers==4.57.1",
+  "accelerate==1.6.0",
+  "sentence-transformers==4.1.0",
+  "easyocr==1.7.2",
+  "faster-whisper==1.1.1",
+  "timm==1.0.15",
+  "num2words==0.5.14",
+]
+dev = [
+  "pytest==8.3.5",
+  "pytest-asyncio==0.26.0",
+  "pytest-cov==6.1.1",
+  "ruff==0.11.8",
+  "mypy==1.15.0",
+  "pip-audit==2.9.0",
+  "pip-licenses==5.0.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["app*"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC"]
+ignore = ["S101", "B008", "S311", "S603", "S607", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S", "B"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true
+warn_unused_ignores = false
+check_untyped_defs = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+markers = [
+  "ml: requires heavy ML dependencies and downloaded model weights (optional/manual job)",
+]
+addopts = "-m 'not ml'"

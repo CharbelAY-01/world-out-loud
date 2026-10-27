@@ -1,0 +1,128 @@
+"""Application settings, loaded from environment variables (prefix ``WOL_``) and an optional ``.env``."""
+
+from __future__ import annotations
+
+import secrets
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="WOL_",
+        env_file=(str(REPO_ROOT / ".env"), ".env"),
+        extra="ignore",
+    )
+
+    env: Literal["dev", "test", "demo"] = "dev"
+    data_dir: Path = REPO_ROOT / "data"
+    database_url: str | None = None  # defaults to sqlite in data_dir
+
+    # --- security ---
+    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
+    admin_password: str | None = None  # if unset, a random one is generated and written to data_dir
+    admin_token_ttl_hours: int = 12
+    pairing_code_ttl_seconds: int = 300
+    media_token_ttl_seconds: int = 3600
+    cors_origins: list[str] = [
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "https://localhost:5173",
+        "https://localhost:5174",
+    ]
+    max_upload_bytes: int = 8 * 1024 * 1024
+    max_audio_bytes: int = 6 * 1024 * 1024
+    max_chunk_bytes: int = 2 * 1024 * 1024
+
+    # --- privacy / retention ---
+    retention_hours: float = 24.0
+    retention_sweep_seconds: int = 300
+    blur_faces_in_stored_frames: bool = True
+    keep_original_frames: bool = True
+
+    # --- streaming ---
+    ffmpeg_path: str | None = None  # default: imageio-ffmpeg bundled binary
+    analysis_fps: float = 2.0
+    hls_segment_seconds: float = 1.0
+    hls_list_size: int = 6
+    stream_chunk_queue: int = 256
+    analysis_queue_size: int = 6
+
+    # --- frame selection thresholds (see docs/architecture/AI_PIPELINE.md) ---
+    blur_threshold: float = 60.0  # variance of Laplacian on 640px-wide grey frame
+    dark_threshold: float = 55.0  # mean luminance 0..255
+    bright_threshold: float = 215.0
+    min_contrast: float = 18.0
+    novelty_threshold: float = 0.22  # normalised pHash hamming distance
+    novelty_history: int = 8
+    keepalive_seconds: float = 12.0  # keep a sharp frame at least this often while streaming
+    current_view_max_age_s: float = 10.0
+
+    # --- AI backends ---
+    ocr_backend: Literal["easyocr", "none"] = "easyocr"
+    ocr_languages: list[str] = ["en", "fr"]
+    ocr_min_confidence: float = 0.30
+    detector_backend: Literal["hf", "none"] = "hf"
+    detector_model: str = "PekingU/rtdetr_r18vd_coco_o365"
+    detector_threshold: float = 0.5
+    open_vocab_model: str | None = "google/owlvit-base-patch32"
+    open_vocab_labels: list[str] = ["door", "sign", "stairs", "exit sign", "elevator", "window"]
+    open_vocab_threshold: float = 0.12
+    embedding_backend: Literal["sentence-transformers", "hashing"] = "sentence-transformers"
+    text_embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    clip_image_model: str = "sentence-transformers/clip-ViT-B-32"
+    clip_text_model: str = "sentence-transformers/clip-ViT-B-32-multilingual-v1"
+    enable_image_embeddings: bool = True
+    asr_backend: Literal["faster-whisper", "none"] = "faster-whisper"
+    asr_model: str = "base"
+    asr_compute_type: str = "int8"
+    asr_timeout_s: float = 45.0
+    vlm_backend: Literal["none", "smolvlm", "qwen3vl"] = "none"
+    vlm_model: str = "HuggingFaceTB/SmolVLM-256M-Instruct"
+    vlm_timeout_s: float = 90.0
+    vlm_max_new_tokens: int = 60
+    answer_timeout_s: float = 120.0
+    preload_models: bool = False
+    cpu_threads: int = 4
+
+    # --- proactive bonus ---
+    proactive_cooldown_s: float = 45.0
+    proactive_global_min_interval_s: float = 12.0
+    proactive_door_threshold: float = 0.25
+    proactive_text_min_conf: float = 0.6
+
+    @field_validator("data_dir")
+    @classmethod
+    def _abs(cls, v: Path) -> Path:
+        return v.resolve()
+
+    @property
+    def db_url(self) -> str:
+        return self.database_url or f"sqlite:///{(self.data_dir / 'wol.sqlite3').as_posix()}"
+
+    @property
+    def media_dir(self) -> Path:
+        return self.data_dir / "media"
+
+    @property
+    def index_dir(self) -> Path:
+        return self.data_dir / "indices"
+
+    @property
+    def hls_dir(self) -> Path:
+        return self.data_dir / "hls"
+
+    def ensure_dirs(self) -> None:
+        for d in (self.data_dir, self.media_dir, self.index_dir, self.hls_dir):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
