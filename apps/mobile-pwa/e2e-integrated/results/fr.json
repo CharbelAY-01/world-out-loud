@@ -3,10 +3,10 @@
   "transcript": "Qu'est-ce qui est écrit sur le panneau ? Qu'est-ce qui est écrit sur le panneau ?",
   "transcript_original": "Qu'est-ce qui est écrit sur le panneau ? Qu'est-ce qui est écrit sur le panneau ?",
   "answer": "Le panneau indique : « SORTIE DE SECOURS ».",
-  "asr_ms": 789.4,
-  "server_answer_ms": 31.12,
+  "asr_ms": 850,
+  "server_answer_ms": 30.5,
   "frames_stored": 1,
-  "live_ms": 729,
-  "first_text_frame_ms": 6799,
-  "ask_to_answer_ms": 4943
+  "live_ms": 707,
+  "first_text_frame_ms": 6768,
+  "ask_to_answer_ms": 4967
 }
