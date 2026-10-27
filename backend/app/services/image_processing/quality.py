@@ -96,7 +96,7 @@ def text_likelihood(grey: np.ndarray) -> float:
     the number of such lines (>= 3 characters) divided by 3. It only biases frame *retention*; it is never
     used as OCR evidence.
     """
-    mser = cv2.MSER_create(delta=5, min_area=30, max_area=4000)
+    mser = cv2.MSER_create(delta=5, min_area=30, max_area=4000)  # type: ignore[attr-defined]
     _, boxes = mser.detectRegions(grey)
     h = grey.shape[0]
     cands = sorted(

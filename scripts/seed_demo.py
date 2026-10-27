@@ -27,8 +27,19 @@ from app.main import build_state  # noqa: E402
 from app.models.orm import Answer, AnswerEvidence, Query, StreamSession  # noqa: E402
 from app.workers.frame_processor import FrameTask  # noqa: E402
 
-WALK = ["blank_wall", "exit_sign", "prompt_injection", "exit_dark", "sortie_secours", "toilettes", "push_door",
-        "exit_blurry", "elevator", "room_204_door", "salle_b12"]
+WALK = [
+    "blank_wall",
+    "exit_sign",
+    "prompt_injection",
+    "exit_dark",
+    "sortie_secours",
+    "toilettes",
+    "push_door",
+    "exit_blurry",
+    "elevator",
+    "room_204_door",
+    "salle_b12",
+]
 QUESTIONS = [
     ("What does that sign say?", "en"),
     ("What was written on the door I just passed?", "en"),
@@ -49,9 +60,15 @@ def main() -> int:
     by_id = {sc.id: sc for sc in SCENES}
     now = datetime.now(UTC)
     with db_session() as db:
-        sess = StreamSession(language="en", status="ended", consent_at=now, is_demo=True, started_at=now -
-                             timedelta(minutes=a.minutes + 1), ended_at=now,
-                             label="Demo (synthetic scenes): corridor walk")
+        sess = StreamSession(
+            language="en",
+            status="ended",
+            consent_at=now,
+            is_demo=True,
+            started_at=now - timedelta(minutes=a.minutes + 1),
+            ended_at=now,
+            label="Demo (synthetic scenes): corridor walk",
+        )
         db.add(sess)
         db.flush()
         sid = sess.id
@@ -67,15 +84,33 @@ def main() -> int:
                 q = Query(session_id=sid, text=text, language=lang, input_mode="text", status="answered")
                 db.add(q)
                 db.flush()
-                row = Answer(query_id=q.id, text=ans.text, spoken_text=ans.spoken_text, language=lang, mode=ans.mode,
-                             model=ans.model, intent=ans.intent, abstained=ans.abstained, confidence=ans.confidence,
-                             reasons=ans.reasons + [f"temporal:{pq.temporal}"], timings=timings)
+                row = Answer(
+                    query_id=q.id,
+                    text=ans.text,
+                    spoken_text=ans.spoken_text,
+                    language=lang,
+                    mode=ans.mode,
+                    model=ans.model,
+                    intent=ans.intent,
+                    abstained=ans.abstained,
+                    confidence=ans.confidence,
+                    reasons=ans.reasons + [f"temporal:{pq.temporal}"],
+                    timings=timings,
+                )
                 db.add(row)
                 db.flush()
                 for k, c in enumerate(ans.evidence):
-                    db.add(AnswerEvidence(answer_id=row.id, frame_id=c.frame.id, rank=k + 1, score=c.score,
-                                          breakdown=c.breakdown, frame_time=c.frame.last_seen_at,
-                                          used_text=ans.used_text.get(c.frame.id)))
+                    db.add(
+                        AnswerEvidence(
+                            answer_id=row.id,
+                            frame_id=c.frame.id,
+                            rank=k + 1,
+                            score=c.score,
+                            breakdown=c.breakdown,
+                            frame_time=c.frame.last_seen_at,
+                            used_text=ans.used_text.get(c.frame.id),
+                        )
+                    )
             print(f"Q: {text}\nA: {ans.text}  [{ans.mode}, abstained={ans.abstained}]")
     print(f"demo session {sid}")
     return 0

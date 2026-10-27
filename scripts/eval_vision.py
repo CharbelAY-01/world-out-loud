@@ -50,12 +50,23 @@ def eval_vision(save: Any) -> None:
         clean = render(sc, seed=i)
         for cond in CONDITIONS:
             img = degrade(clean, cond, rng)
-            q = measure(img, blur_threshold=s.blur_threshold, dark_threshold=s.dark_threshold,
-                        bright_threshold=s.bright_threshold, min_contrast=s.min_contrast)
+            q = measure(
+                img,
+                blur_threshold=s.blur_threshold,
+                dark_threshold=s.dark_threshold,
+                bright_threshold=s.bright_threshold,
+                min_contrast=s.min_contrast,
+            )
             enh = enhance(img, q.flags, q.brightness)
             ref = " ".join(sc.texts)
-            row: dict[str, Any] = {"scene": sc.id, "condition": cond, "flags": q.flags, "enhanced": enh.changed,
-                                   "ops": enh.ops, "ref": ref}
+            row: dict[str, Any] = {
+                "scene": sc.id,
+                "condition": cond,
+                "flags": q.flags,
+                "enhanced": enh.changed,
+                "ops": enh.ops,
+                "ref": ref,
+            }
             for variant, im in (("original", img), ("enhanced", enh.image if enh.changed else None)):
                 if im is None:
                     continue
@@ -78,39 +89,57 @@ def eval_vision(save: Any) -> None:
             row["door_truth"] = sc.door
             row["labels"] = sorted({d.label for d in dets})
             rows.append(row)
-            print(sc.id, cond, row.get("original_hyp"), "|", row.get("enhanced_hyp", "-"), row["door_detected"])
+            print(
+                sc.id, cond, row.get("original_hyp"), "|", row.get("enhanced_hyp", "-"), row["door_detected"]
+            )
 
-    lines = ["# Vision evaluation (CPU)", "",
-             f"{len(base)} synthetic base scenes x {len(CONDITIONS)} conditions = {len(rows)} images. OCR: EasyOCR "
-             "en+fr; detection: RT-DETR R18 + OWL-ViT B/32. CER = character error rate vs ground truth "
-             "(normalised). 'final' = what the pipeline stores: when enhancement triggers it OCRs both variants and keeps the more confident reading.",
-             "", "| condition | n | enhancement triggered | mean CER original | mean CER final | exact-text rate final |",
-             "|---|---|---|---|---|---|"]
+    lines = [
+        "# Vision evaluation (CPU)",
+        "",
+        f"{len(base)} synthetic base scenes x {len(CONDITIONS)} conditions = {len(rows)} images. OCR: EasyOCR "
+        "en+fr; detection: RT-DETR R18 + OWL-ViT B/32. CER = character error rate vs ground truth "
+        "(normalised). 'final' = what the pipeline stores: when enhancement triggers it OCRs both variants and keeps the more confident reading.",
+        "",
+        "| condition | n | enhancement triggered | mean CER original | mean CER final | exact-text rate final |",
+        "|---|---|---|---|---|---|",
+    ]
     for cond in CONDITIONS:
         sub = [r for r in rows if r["condition"] == cond and r["ref"]]
         fin = [r["final_cer"] for r in sub]
         exact = sum(1 for r in sub if r["final_cer"] == 0)
-        lines.append(f"| {cond} | {len(sub)} | {sum(r['enhanced'] for r in sub)} | "
-                     f"{statistics.mean(r['original_cer'] for r in sub):.3f} | {statistics.mean(fin):.3f} | "
-                     f"{exact}/{len(sub)} |")
+        lines.append(
+            f"| {cond} | {len(sub)} | {sum(r['enhanced'] for r in sub)} | "
+            f"{statistics.mean(r['original_cer'] for r in sub):.3f} | {statistics.mean(fin):.3f} | "
+            f"{exact}/{len(sub)} |"
+        )
     enh_rows = [r for r in rows if r["enhanced"] and r["ref"]]
     better = sum(1 for r in enh_rows if r["enhanced_cer"] < r["original_cer"])
     worse = sum(1 for r in enh_rows if r["enhanced_cer"] > r["original_cer"])
     chosen = sum(1 for r in enh_rows if r["final_variant"] == "enhanced")
-    lines += ["", f"Enhancement triggered on {len(enh_rows)} text images. Enhanced-only OCR vs original: improved "
-              f"{better}, worsened {worse}, unchanged {len(enh_rows) - better - worse}. Best-of chose the enhanced "
-              f"reading {chosen} times. Motion-blurred frames are now flagged and rejected by frame selection "
-              "(they would not be stored), but are still OCR'd here to show why."]
+    lines += [
+        "",
+        f"Enhancement triggered on {len(enh_rows)} text images. Enhanced-only OCR vs original: improved "
+        f"{better}, worsened {worse}, unchanged {len(enh_rows) - better - worse}. Best-of chose the enhanced "
+        f"reading {chosen} times. Motion-blurred frames are now flagged and rejected by frame selection "
+        "(they would not be stored), but are still OCR'd here to show why.",
+    ]
     door = [r for r in rows if r["door_truth"]]
     nodoor = [r for r in rows if not r["door_truth"]]
     tp = sum(r["door_detected"] for r in door)
     fp = sum(r["door_detected"] for r in nodoor)
-    lines += ["", "## Door detection (open-vocabulary OWL-ViT, threshold 0.12)", "",
-              f"- recall on door scenes: {tp}/{len(door)} (95% CI {wilson(tp, len(door))})",
-              f"- false positives on non-door scenes: {fp}/{len(nodoor)} (95% CI {wilson(fp, len(nodoor))})",
-              "", "## Latency (ms, CPU, after warm-up)", "",
-              f"- OCR per image: p50 {pct(t_ocr, .5)}, p95 {pct(t_ocr, .95)} (n={len(t_ocr)})",
-              f"- detection per image (both detectors): p50 {pct(t_det, .5)}, p95 {pct(t_det, .95)} (n={len(t_det)})",
-              "", "Caveat: synthetic renders are not real photos; real-camera accuracy must be checked on the "
-              "consented manual test set (MANUAL TEST REQUIRED)."]
+    lines += [
+        "",
+        "## Door detection (open-vocabulary OWL-ViT, threshold 0.12)",
+        "",
+        f"- recall on door scenes: {tp}/{len(door)} (95% CI {wilson(tp, len(door))})",
+        f"- false positives on non-door scenes: {fp}/{len(nodoor)} (95% CI {wilson(fp, len(nodoor))})",
+        "",
+        "## Latency (ms, CPU, after warm-up)",
+        "",
+        f"- OCR per image: p50 {pct(t_ocr, 0.5)}, p95 {pct(t_ocr, 0.95)} (n={len(t_ocr)})",
+        f"- detection per image (both detectors): p50 {pct(t_det, 0.5)}, p95 {pct(t_det, 0.95)} (n={len(t_det)})",
+        "",
+        "Caveat: synthetic renders are not real photos; real-camera accuracy must be checked on the "
+        "consented manual test set (MANUAL TEST REQUIRED).",
+    ]
     save("vision_eval", {"rows": rows, "ocr_ms": t_ocr, "det_ms": t_det}, "\n".join(lines) + "\n")

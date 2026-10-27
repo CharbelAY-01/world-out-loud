@@ -19,7 +19,8 @@ def _get() -> cv2.CascadeClassifier:
     global _cascade
     with _lock:
         if _cascade is None:
-            _cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            cascade_dir = cv2.data.haarcascades  # type: ignore[attr-defined]
+            _cascade = cv2.CascadeClassifier(cascade_dir + "haarcascade_frontalface_default.xml")
         return _cascade
 
 
