@@ -98,6 +98,7 @@ class StreamPipeline:
         self.chunks: queue.Queue[bytes | None] = queue.Queue(maxsize=chunk_queue)
         self.latest_frame: tuple[np.ndarray, datetime] | None = None
         self._closed = threading.Event()
+        self._done = threading.Event()  # set once ffmpeg has exited and all threads are joined
         hls_dir.mkdir(parents=True, exist_ok=True)
         gop = max(1, int(round(15 * segment_s)))
         self.cmd = [
@@ -291,6 +292,10 @@ class StreamPipeline:
                 self.proc.wait(timeout=2)
         for t in self._threads:
             t.join(timeout=2)
+        self._done.set()
+
+    def wait_closed(self, timeout: float = 10.0) -> bool:
+        return self._done.wait(timeout)
 
     def errors(self) -> list[str]:
         return list(self.stderr_tail)

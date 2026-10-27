@@ -107,6 +107,7 @@ export function SettingsScreen() {
 
       <Section title={t("settings.behaviour")}>
         <Card className="divide-y divide-border px-5 py-1">
+          <ToggleRow label={t("settings.speakAnswers")} hint={t("settings.speakAnswersHint")} pressed={prefs.speakAnswers} onChange={(v) => setPrefs({ speakAnswers: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("settings.autoSubmit")} hint={t("settings.autoSubmitHint")} pressed={prefs.autoSubmit} onChange={(v) => setPrefs({ autoSubmit: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("notice.toggle")} hint={t("notice.toggleHint")} pressed={prefs.proactive} onChange={(v) => setPrefs({ proactive: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("settings.haptics")} pressed={prefs.haptics} onChange={(v) => setPrefs({ haptics: v })} onText={t("common.on")} offText={t("common.off")} disabled={!f.vibrate} />

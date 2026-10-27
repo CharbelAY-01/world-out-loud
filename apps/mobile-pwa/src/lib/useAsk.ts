@@ -18,6 +18,8 @@ export function useAsk(sessionId: string | null) {
   stateRef.current = state;
   const voices = useVoices();
   const voicesRef = useRef(voices);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
   voicesRef.current = voices;
 
   const speakAnswer = useCallback(
@@ -49,7 +51,8 @@ export function useAsk(sessionId: string | null) {
       })
       .then((a) => {
         if (stateRef.current.requestId !== rid) return; // cancelled
-        const canSpeak = speechSupportFor(speech.available, voicesRef.current, a.language) === "ok";
+        // speakAnswers=false: the answer is shown and announced by the screen reader; Replay still speaks it
+        const canSpeak = prefsRef.current.speakAnswers && speechSupportFor(speech.available, voicesRef.current, a.language) === "ok";
         dispatch({ type: "ANSWER", answer: a, canSpeak, requestId: rid });
         haptic(30, prefs.haptics);
         if (canSpeak) speakAnswer(a);

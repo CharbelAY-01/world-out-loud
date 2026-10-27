@@ -14,6 +14,7 @@ export interface Prefs {
   proactive: boolean; // bonus feature: OFF by default
   noticesMuted: boolean;
   autoSubmit: boolean;
+  speakAnswers: boolean; // off for screen-reader users who prefer their own voice
   haptics: boolean;
 }
 
@@ -27,6 +28,7 @@ export const DEFAULT_PREFS: Prefs = {
   proactive: false,
   noticesMuted: false,
   autoSubmit: true,
+  speakAnswers: true,
   haptics: true,
 };
 

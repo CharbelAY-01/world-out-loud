@@ -53,6 +53,8 @@ class StreamManager:
         self.live: dict[str, LiveStream] = {}
         self._lock = threading.Lock()
         self.reconnect_counts: dict[str, int] = {}
+        # pipelines being shut down (ffmpeg flushing); file removal must wait for them (BUG-022)
+        self.closing: dict[str, list[StreamPipeline]] = {}
 
     def session_dir(self, session_id: str) -> Path:
         return self.hls_root / check_id(session_id)
@@ -96,14 +98,38 @@ class StreamManager:
         with self._lock:
             return self.live.get(session_id)
 
+    def _close(self, session_id: str, ls: LiveStream) -> None:
+        with self._lock:
+            self.closing.setdefault(session_id, []).append(ls.pipeline)
+        try:
+            ls.pipeline.close()
+        finally:
+            with self._lock:
+                lst = self.closing.get(session_id, [])
+                if ls.pipeline in lst:
+                    lst.remove(ls.pipeline)
+                if not lst:
+                    self.closing.pop(session_id, None)
+
     def stop(self, session_id: str, *, remove_files: bool) -> None:
         with self._lock:
             ls = self.live.pop(session_id, None)
         if ls is not None:
-            ls.pipeline.close()
+            self._close(session_id, ls)
             logger.info("stream stopped", extra={"extra_fields": {"session": session_id}})
         if remove_files:
-            shutil.rmtree(self.session_dir(session_id), ignore_errors=True)
+            with self._lock:
+                pending = list(self.closing.get(session_id, []))
+            for pipe in pending:  # a disconnect cleanup may still be flushing ffmpeg into this directory
+                pipe.wait_closed(timeout=10)
+            d = self.session_dir(session_id)
+            for _ in range(5):  # Windows: files may be briefly locked after ffmpeg exits
+                shutil.rmtree(d, ignore_errors=True)
+                if not d.exists():
+                    break
+                time.sleep(0.2)
+            if d.exists():
+                logger.error("could not remove HLS files", extra={"extra_fields": {"session": session_id}})
             self.reconnect_counts.pop(session_id, None)
 
     def stop_if_current(self, session_id: str, ls: LiveStream) -> bool:
@@ -111,7 +137,7 @@ class StreamManager:
             if self.live.get(session_id) is not ls:
                 return False
             self.live.pop(session_id, None)
-        ls.pipeline.close()
+        self._close(session_id, ls)
         return True
 
     def stop_all(self) -> None:
