@@ -14,7 +14,7 @@ from typing import Literal
 
 import numpy as np
 
-from app.services.image_processing.quality import QualityMetrics, hash_distance, measure
+from app.services.image_processing.quality import QualityMetrics, hash_distance, measure, ssim
 
 
 @dataclass(slots=True)
@@ -30,6 +30,9 @@ class SelectionConfig:
     # mean luminance below this is treated as "lens covered / no light"
     black_threshold: float = 12.0
     text_score_keep: float = 0.5
+    # 1-SSIM on 64x36 thumbnails below this = same view. pHash alone is unstable on featureless scenes
+    # (noise flips DCT signs); SSIM alone misses exposure changes. A frame is a duplicate if EITHER says so.
+    ssim_duplicate: float = 0.03
     sharper_factor: float = 1.6
 
 
@@ -39,6 +42,7 @@ class _Kept:
     phash: str
     sharpness: float
     text_score: float
+    thumb: object = None
 
 
 @dataclass(slots=True)
@@ -58,10 +62,16 @@ class FrameSelector:
     def __post_init__(self) -> None:
         self._kept = deque(maxlen=self.cfg.history)
 
-    def novelty_of(self, phash: str) -> tuple[float, _Kept | None]:
+    def novelty_of(self, m: QualityMetrics) -> tuple[float, _Kept | None]:
+        """Combined distance to the closest remembered view, normalised so that values below
+        ``novelty_threshold`` mean "same view" according to pHash OR thumbnail SSIM."""
+        c = self.cfg
         best: tuple[float, _Kept | None] = (1.0, None)
         for k in self._kept:
-            d = hash_distance(phash, k.phash)
+            d = hash_distance(m.phash, k.phash)
+            if m.thumb is not None and k.thumb is not None:
+                d_ssim = (1.0 - ssim(m.thumb, k.thumb)) * (c.novelty_threshold / c.ssim_duplicate)  # type: ignore[arg-type]
+                d = min(d, d_ssim)
             if d < best[0]:
                 best = (d, k)
         return best
@@ -75,7 +85,7 @@ class FrameSelector:
             bright_threshold=c.bright_threshold,
             min_contrast=c.min_contrast,
         )
-        novelty, nearest = self.novelty_of(m.phash)
+        novelty, nearest = self.novelty_of(m)
 
         if m.brightness < c.black_threshold:
             return Decision("reject", "too_dark", m, novelty)
@@ -99,7 +109,11 @@ class FrameSelector:
         return Decision("refresh", "near_duplicate", m, novelty, duplicate_of=nearest.frame_id)
 
     def remember(self, frame_id: str, m: QualityMetrics) -> None:
-        self._kept.append(_Kept(frame_id, m.phash, m.sharpness, m.text_score))
+        self._kept.append(_Kept(frame_id, m.phash, m.sharpness, m.text_score, m.thumb))
+
+    def seed(self, frame_id: str, phash: str, sharpness: float, text_score: float) -> None:
+        """Restore history from stored frames (e.g. after a server restart); no thumbnail available."""
+        self._kept.append(_Kept(frame_id, phash, sharpness, text_score, None))
 
     def forget(self, frame_ids: set[str]) -> None:
         self._kept = deque((k for k in self._kept if k.frame_id not in frame_ids), maxlen=self.cfg.history)

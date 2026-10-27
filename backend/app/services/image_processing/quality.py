@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 
 ANALYSIS_WIDTH = 640
+cv2.ocl.setUseOpenCL(False)  # not used; avoids an OpenCL teardown crash at interpreter exit on Windows
 
 
 @dataclass(slots=True)
@@ -25,6 +26,7 @@ class QualityMetrics:
     clipped_bright: float  # fraction of pixels > 240
     text_score: float  # 0..1 heuristic likelihood of printed text (edge/MSER density)
     phash: str
+    thumb: np.ndarray | None = None  # 64x36 blurred grey thumbnail for SSIM
     flags: list[str] = field(default_factory=list)
 
 
@@ -43,6 +45,22 @@ def sharpness(grey: np.ndarray) -> float:
 def phash_hex(bgr: np.ndarray) -> str:
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     return str(imagehash.phash(Image.fromarray(rgb), hash_size=8))
+
+
+def thumbnail(grey: np.ndarray) -> np.ndarray:
+    t = cv2.resize(grey, (64, 36), interpolation=cv2.INTER_AREA).astype(np.float32)
+    return cv2.GaussianBlur(t, (3, 3), 0)
+
+
+def ssim(a: np.ndarray, b: np.ndarray) -> float:
+    """Mean structural similarity of two thumbnails (Wang et al. 2004, Gaussian window)."""
+    c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
+    mu_a, mu_b = cv2.GaussianBlur(a, (7, 7), 1.5), cv2.GaussianBlur(b, (7, 7), 1.5)
+    var_a = cv2.GaussianBlur(a * a, (7, 7), 1.5) - mu_a**2
+    var_b = cv2.GaussianBlur(b * b, (7, 7), 1.5) - mu_b**2
+    cov = cv2.GaussianBlur(a * b, (7, 7), 1.5) - mu_a * mu_b
+    m = ((2 * mu_a * mu_b + c1) * (2 * cov + c2)) / ((mu_a**2 + mu_b**2 + c1) * (var_a + var_b + c2))
+    return float(m.mean())
 
 
 def hash_distance(a: str, b: str) -> float:
@@ -105,6 +123,7 @@ def measure(
         clipped_bright=float(np.count_nonzero(grey > 240)) / n,
         text_score=text_likelihood(grey),
         phash=phash_hex(bgr),
+        thumb=thumbnail(grey),
     )
     if m.sharpness < blur_threshold:
         m.flags.append("blurry")

@@ -57,6 +57,28 @@ SCENES: list[Scene] = [
 ]
 
 
+def _base_key(scene: Scene) -> tuple:
+    return (tuple(scene.texts), scene.door)
+
+
+_MARKER_HUES = [0, 25, 50, 75, 100, 125, 150, 170]  # OpenCV hue units (0..179)
+
+
+def marker_bgr(scene: Scene) -> tuple[int, int, int]:
+    """Colour of the 48x48 floor marker that identifies a scene's ground truth for test doubles.
+    Degraded variants (dark/blur/small) share their base scene's marker."""
+    keys = list(dict.fromkeys(_base_key(s) for s in SCENES))
+    i = keys.index(_base_key(scene))
+    hue = _MARKER_HUES[i % len(_MARKER_HUES)]
+    sat = 255 if i < len(_MARKER_HUES) else 150
+    hsv = np.uint8([[[hue, sat, 230]]])
+    b, g, r = cv2.cvtColor(hsv, cv2.COLOR_HSV2BGR)[0, 0]
+    return int(b), int(g), int(r)
+
+
+MARKER_BOX = (1110, 630, 1250, 705)  # x0, y0, x1, y1 on the 1280x720 canvas (floor, bottom-right)
+
+
 def _text_size(text: str, scale: float, thick: int) -> tuple[int, int]:
     (w, h), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, scale, thick)
     return w, h + base
@@ -78,6 +100,8 @@ def render(scene: Scene, seed: int = 0) -> np.ndarray:
         for k in range(1, 4):
             cv2.line(img, (x0, y0 + k * (y1 - y0) // 4), (x1, y0 + k * (y1 - y0) // 4), (40, 75, 125), 2)
         cv2.circle(img, (x1 - 40, (y0 + y1) // 2), 14, (40, 190, 220), -1)  # handle
+    x0, y0, x1, y1 = MARKER_BOX
+    cv2.rectangle(img, (x0, y0), (x1, y1), marker_bgr(scene), -1)
     y = scene.sign_pos[1]
     for text in scene.texts:
         thick = max(2, int(scene.font_scale * 2))
