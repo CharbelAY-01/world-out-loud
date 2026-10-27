@@ -101,7 +101,7 @@ From `notebooks/04` and `03` run on this laptop (`docs/qa/results/notebooks_loca
 ## 6. Tests
 | suite | result |
 |---|---|
-| Backend deterministic (pytest) | 116 passed on Windows and on GitHub Ubuntu CI (run 40588359108, line coverage 84 %) |
+| Backend deterministic (pytest) | 122 passed on Windows and on GitHub Ubuntu CI (run 40592163562, line coverage 84 %) |
 | Backend real-model (`-m ml`) | 8 passed |
 | Mobile unit/component (Vitest) | 58 passed |
 | Dashboard unit/component (Vitest) | 30 passed |

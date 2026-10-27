@@ -26,7 +26,7 @@ environment (no phone available to the build agent). Until TEST_CASES §M1 is ex
   and engineering REQ-030…036 (automated parts), 040.
 * **PARTIALLY VERIFIED (substitute devices / synthetic data):** REQ-004, 005 (synthetic scenes), 007, 008, 009
   (streaming/voice with fake devices), 011 (VLM optional, evidence-only default), 019 (E2E with fake devices),
-  REQ-037 (PWA install). CI (REQ-039) is VERIFIED on GitHub (run 40588359108).
+  REQ-037 (PWA install). CI (REQ-039) is VERIFIED on GitHub (run 40592163562).
 * **MANUAL TEST REQUIRED:** real phone (Android/iOS), screen readers (TalkBack/VoiceOver/NVDA), real signs/doors,
   real voices/accents, user feedback (REQ-024 feedback part), demo rehearsal (REQ-025), team table (REQ-026).
 * **BLOCKED:** none. **NOT VERIFIED:** iOS Safari fragmented-MP4 ingest path; load beyond ~10k frames.
