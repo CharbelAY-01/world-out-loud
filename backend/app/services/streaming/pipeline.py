@@ -13,7 +13,6 @@ import logging
 import queue
 import shutil
 import subprocess
-import sys
 import threading
 import time
 from collections.abc import Callable
@@ -166,7 +165,7 @@ class StreamPipeline:
             "image2pipe",
             "pipe:1",
         ]
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # no console window on Windows; 0 elsewhere
         self.proc = subprocess.Popen(
             self.cmd,
             stdin=subprocess.PIPE,
