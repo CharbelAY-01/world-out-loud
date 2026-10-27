@@ -288,3 +288,27 @@ def test_events_websocket_auth_and_delivery(api: Api):
         ws.send_text(json.dumps({"token": "bad"}))
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+def test_revoked_device_stream_is_closed(api: Api, walk_webm: bytes, monkeypatch: pytest.MonkeyPatch):
+    from app.api import routes_system
+
+    real = time.monotonic
+    offset = {"v": 0.0}
+    monkeypatch.setattr(routes_system.time, "monotonic", lambda: real() + offset["v"])
+    tok, dev = api.pair()
+    dev_id = api.c.get("/api/v1/auth/me", headers=dev).json()["device_id"]
+    sid = api.session(dev)
+    from starlette.websockets import WebSocketDisconnect
+
+    with api.c.websocket_connect("/api/v1/stream/ingest") as ws:
+        ws.send_text(json.dumps({"token": tok, "session_id": sid, "mime": "video/webm"}))
+        assert ws.receive_json()["type"] == "ready"
+        ws.send_bytes(walk_webm[:60000])
+        api.c.delete(f"/api/v1/devices/{dev_id}", headers=api.admin)
+        offset["v"] = 20.0  # pretend 20 s passed -> periodic re-authorisation
+        ws.send_bytes(walk_webm[60000:120000])
+        with pytest.raises(WebSocketDisconnect) as ei:
+            for _ in range(20):
+                ws.receive_json()
+        assert ei.value.code == 4401

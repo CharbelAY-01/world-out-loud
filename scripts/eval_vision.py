@@ -79,7 +79,7 @@ def eval_vision(save: Any) -> None:
                 row[f"{variant}_cer"] = round(cer(ref, hyp), 3) if ref else (0.0 if not hyp else 1.0)
                 row[f"{variant}_wer"] = round(wer(ref, hyp), 3) if ref else (0.0 if not hyp else 1.0)
             # the pipeline keeps the more confident reading (best-of original/enhanced)
-            use_enh = enh.changed and row.get("enhanced_score", -1) > row.get("original_score", 0)
+            use_enh = enh.changed and row.get("enhanced_score", -1) > 1.05 * row.get("original_score", 0)
             row["final_cer"] = row["enhanced_cer"] if use_enh else row["original_cer"]
             row["final_variant"] = "enhanced" if use_enh else "original"
             t0 = time.perf_counter()

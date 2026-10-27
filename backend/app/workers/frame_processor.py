@@ -225,7 +225,7 @@ class FrameProcessor:
             return sum((r.confidence or 0.5) * len(r.normalized) for r in rs)
 
         info.update({"score_original": round(score(res_o), 2), "score_enhanced": round(score(res_e), 2)})
-        if score(res_e) > score(res_o):
+        if score(res_e) > 1.05 * score(res_o):  # prefer the original unless clearly better
             info["variant"] = "enhanced"
             return res_e, model, info
         return res_o, model, info

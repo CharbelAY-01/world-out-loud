@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, Protocol, TypeVar
 
 import cv2
 import numpy as np
@@ -30,6 +30,13 @@ class OcrResult:
     confidence: float | None
     bbox: list[float]  # normalised [x0, y0, x1, y1]
     language: str | None
+
+
+_S = TypeVar("_S")  # OcrResult or the OcrSpan ORM row (anything with a normalised .bbox)
+
+
+def _box(r: Any) -> list[float]:
+    return list(r.bbox)
 
 
 class OcrEngine(Protocol):
@@ -83,6 +90,22 @@ class EasyOcrEngine:
                     language=guess_language(text),
                 )
             )
-        # reading order: top-to-bottom, then left-to-right
-        out.sort(key=lambda r: (round(r.bbox[1], 2), r.bbox[0]))
-        return out
+        return reading_order(out)
+
+
+def reading_order(spans: list[_S]) -> list[_S]:
+    """Top-to-bottom lines, left-to-right within a line. Spans whose vertical centres are within half a
+    line height belong to the same line (rounding y coordinates split lines; see BUG-021)."""
+    lines: list[list[_S]] = []
+    for s in sorted(spans, key=lambda r: (_box(r)[1] + _box(r)[3]) / 2):
+        b = _box(s)
+        cy, h = (b[1] + b[3]) / 2, max(1e-6, b[3] - b[1])
+        if lines:
+            last = lines[-1]
+            lcy = sum((_box(r)[1] + _box(r)[3]) / 2 for r in last) / len(last)
+            lh = max(_box(r)[3] - _box(r)[1] for r in last)
+            if abs(cy - lcy) < 0.5 * max(h, lh):
+                last.append(s)
+                continue
+        lines.append([s])
+    return [s for line in lines for s in sorted(line, key=lambda r: _box(r)[0])]
