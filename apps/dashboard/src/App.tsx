@@ -69,7 +69,6 @@ export function AppRoutes() {
   );
 }
 
-const FUTURE = { v7_startTransition: true, v7_relativeSplatPath: true };
 
 /** `initialPath` switches to an in-memory router (tests). */
 export function App({ queryClient, initialPath }: { queryClient: QueryClient; initialPath?: string }) {
@@ -80,7 +79,7 @@ export function App({ queryClient, initialPath }: { queryClient: QueryClient; in
   );
   return (
     <QueryClientProvider client={queryClient}>
-      {initialPath ? <MemoryRouter initialEntries={[initialPath]} future={FUTURE}>{inner}</MemoryRouter> : <BrowserRouter basename="/dashboard" future={FUTURE}>{inner}</BrowserRouter>}
+      {initialPath ? <MemoryRouter initialEntries={[initialPath]}>{inner}</MemoryRouter> : <BrowserRouter basename="/dashboard">{inner}</BrowserRouter>}
     </QueryClientProvider>
   );
 }
