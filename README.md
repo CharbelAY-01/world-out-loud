@@ -121,7 +121,7 @@ SmolVLM / SmolVLM2 / Qwen3-VL (Apache-2.0, optional). Repository licence: pendin
 * Real-phone streaming, real-world OCR/detection accuracy and real-voice ASR are **not yet measured**.
 * Default answers are evidence-only (OCR + object labels): they cannot describe colours, layouts or actions; the
   optional VLM is slow on CPU (see notebooks for measured numbers).
-* French ASR is weaker than English on our synthetic voices (WER 0.22 vs 0.00 clean).
+* French ASR is weaker than English on our synthetic voices (base WER 0.21 vs 0.00 clean; small 0.13).
 * Object detection misses things; "not seen" is reported as "I'm not sure … that doesn't mean there isn't one".
 * Dashboard delay ≈ 2 s (HLS); not suitable for anything time-critical — and it is not a navigation aid.
 * Single laptop, single admin; not production hosting.

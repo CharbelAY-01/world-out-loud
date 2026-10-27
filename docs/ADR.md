@@ -29,8 +29,8 @@ evidence answer is used. Deviation from "a VLM writes the answer" is documented 
 **ADR-005 — Models.** EasyOCR (Latin, EN+FR) over Tesseract (not installable without admin here) and PaddleOCR
 (heavier dependency stack); RT-DETR R18 for fast COCO objects plus OWL-ViT for classes COCO lacks (door, sign,
 stairs) — measured door recall 21/21 on synthetic scenes; MiniLM multilingual for EN/FR text in one space; CLIP
-B/32 with its multilingual text tower for image search; faster-whisper **base** (measured: same intent accuracy
-as small, 3× faster). All Apache-2.0/MIT.
+B/32 with its multilingual text tower for image search; faster-whisper **base** by default (measured: 3× faster than small, identical on English;
+small is better on French and is one setting away). All Apache-2.0/MIT.
 
 **ADR-006 — Frame selection uses pHash OR thumbnail SSIM, plus an OCR-based text-change check.** Measured:
 pHash alone kept 7 frames of one blank wall; SSIM alone misses exposure changes; neither detects "ROOM 204" vs

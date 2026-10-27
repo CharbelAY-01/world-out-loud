@@ -6,8 +6,8 @@ Small synthetic datasets → wide confidence intervals (95 % Wilson intervals sh
 about real-world accuracy; real-camera, real-voice and real-user measurements are listed as MANUAL TEST
 REQUIRED at the end.
 
-**Hardware / runtime:** Windows 11 Pro, 8 logical CPUs, 32 GB RAM, **no GPU**; Python 3.11.9, torch 2.5.1+cpu,
-transformers 4.57.1, EasyOCR 1.7.2, faster-whisper 1.1.1 (CTranslate2 int8), FAISS 1.11.0; models warmed up
+**Hardware / runtime:** Windows 11 Pro, 8 logical CPUs, 32 GB RAM, **no GPU**; Python 3.11.9, torch 2.14.1+cpu,
+transformers 5.21.0, sentence-transformers 6.2.0, numpy 2.4.6, EasyOCR 1.7.2, faster-whisper 1.1.1 (CTranslate2 int8), FAISS 1.11.0; models warmed up
 before timing (one warm-up call). Note: some runs overlapped with other CPU-heavy jobs (parallel frontend test
 runs), so latencies are conservative and vary ±30 %.
 
@@ -19,12 +19,12 @@ runs), so latencies are conservative and vary ±30 %.
 | Dashboard HLS player delay | `Date.now() − hls.playingDate` | ≈ 2.2 s | dashboard live E2E (synthetic phone) |
 | First frame with readable text stored after Start | integrated E2E (real OCR+detection) | 4.9–7.2 s | integrated E2E |
 | Frame analysis per **kept** frame (OCR + 2 detectors + embeddings + JPEG) | seed runs | ≈ 2.6–3.0 s (first frame incl. model load 14 s) | seed run output |
-| OCR per image | 93 images | p50 3.76 s, p95 4.98 s | vision_eval (both variants counted) |
-| Detection per image (RT-DETR + OWL-ViT) | 63 images | p50 1.24 s, p95 1.77 s | vision_eval |
-| ASR, Whisper base int8, ~2 s questions | 80 clips | p50 0.43–0.53 s, p95 0.53–1.40 s | asr_eval |
-| ASR, Whisper small int8 | 80 clips | p50 1.33–1.39 s, p95 1.76–2.27 s | asr_eval |
-| Retrieval (hybrid, real embeddings) | 27 queries | p50 27 ms, p95 76 ms | memory_eval |
-| Answer composition incl. retrieval (evidence-only) | 51 questions | p50 26 ms, p95 55 ms | memory_eval |
+| OCR per image | 93 images | p50 2.44 s, p95 3.50 s | vision_eval (both variants counted) |
+| Detection per image (RT-DETR + OWL-ViT) | 63 images | p50 0.84 s, p95 1.07 s | vision_eval |
+| ASR, Whisper base int8, ~2 s questions | 80 clips | p50 0.41–0.42 s, p95 0.44–1.13 s | asr_eval |
+| ASR, Whisper small int8 | 80 clips | p50 1.20–1.26 s, p95 1.25–1.44 s | asr_eval |
+| Retrieval (hybrid, real embeddings) | 27 queries | p50 12 ms, p95 19 ms | memory_eval |
+| Answer composition incl. retrieval (evidence-only) | 51 questions | p50 11 ms, p95 19 ms | memory_eval |
 | Voice question → answer shown (incl. 3.5 s recording) | integrated E2E | EN 5.5 s, FR 10.6 s | integrated E2E (FR ASR 6.0 s — OPEN-001) |
 
 Frame selection keeps the system responsive: only selected frames get the ~3 s analysis; duplicates cost a few
@@ -71,24 +71,28 @@ measurably help EasyOCR, so the pipeline keeps whichever reading is clearly more
 80 synthetic clips: EN (Windows SAPI David, Zira), FR (Piper siwis, upmc ×2), clean and white noise SNR 10 dB;
 language passed explicitly. Intent accuracy = transcript parsed into the correct question type.
 
-| model | lang | condition | mean WER | intent accuracy |
+| model | lang | condition | mean WER | intent accuracy (95 % CI) |
 |---|---|---|---|---|
-| base | en | clean | 0.000 | 16/16 |
-| base | en | noise | 0.067 | 16/16 |
-| base | fr | clean | 0.216 | 21/24 |
-| base | fr | noise | 0.400 | 20/24 |
-| small | en | clean | 0.000 | 16/16 |
-| small | fr | clean | 0.151 | 20/24 |
-| small | fr | noise | 0.255 | 18/24 |
+| base | en | clean | 0.000 | 16/16 (0.81–1.00) |
+| base | en | noise | 0.067 | 16/16 (0.81–1.00) |
+| base | fr | clean | 0.205 | 21/24 (0.69–0.96) |
+| base | fr | noise | 0.362 | 18/24 (0.55–0.88) |
+| small | en | clean | 0.000 | 16/16 (0.81–1.00) |
+| small | en | noise | 0.016 | 16/16 (0.81–1.00) |
+| small | fr | clean | 0.132 | 22/24 (0.74–0.98) |
+| small | fr | noise | 0.246 | 21/24 (0.69–0.96) |
 
-Decision: **base** is the default (3× faster, equal or better intent accuracy). Most French misses are the very
+Decision: **base** is the default (≈0.4 s vs ≈1.2 s per question, identical on English). For French, **small** is
+measurably better (fewer errors, +1/+3 correct intents) — set `WOL_ASR_MODEL=small` for French-heavy use if the
+extra ≈0.8 s is acceptable. (An earlier run on the previous dependency stack showed base ≥ small on French intent;
+the current numbers supersede it — the CIs overlap, so the difference is not conclusive at n=24.) Most French misses are the very
 short "Qui est devant moi ?" mangled by ASR into non-identity text; those fall back to a description that never
 identifies anyone (fail-safe direction). Synthetic TTS voices are cleaner than real speakers.
 
 ## 6. Tests
 | suite | result |
 |---|---|
-| Backend deterministic (pytest) | 116 passed (also 114/114 in a core-only env without torch) |
+| Backend deterministic (pytest) | 116 passed (Windows); CI on Ubuntu: see IMPLEMENTATION_STATUS |
 | Backend real-model (`-m ml`) | 8 passed |
 | Mobile unit/component (Vitest) | 58 passed |
 | Dashboard unit/component (Vitest) | 30 passed |
