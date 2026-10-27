@@ -46,7 +46,7 @@ experiments, not claimed beyond them. This is a documented deviation, not a hidd
 
 | ID | Deliverable | Location | Status |
 |---|---|---|---|
-| REQ-022 | Git repository + README | `README.md`, git history | VERIFIED (local); remote push pending authorization |
+| REQ-022 | Git repository + README | `README.md`, git history, private repo github.com/CharbelAY-01/world-out-loud | VERIFIED |
 | REQ-023 | Short presentation | `docs/presentation/` | VERIFIED (content) |
 | REQ-024 | Test results: speed, search quality, answer accuracy, feedback | `docs/qa/METRICS.md`, `docs/qa/results/` | speed/search/accuracy VERIFIED (synthetic); **user feedback MANUAL TEST REQUIRED** (feedback capture implemented: thumbs in dashboard/API) |
 | REQ-025 | Live demo + Q&A per member | `docs/presentation/DEMO_SCRIPT.md`, `PROFESSOR_QA.md` | MANUAL TEST REQUIRED (rehearsal) |
@@ -65,5 +65,5 @@ experiments, not claimed beyond them. This is a documented deviation, not a hidd
 | REQ-036 | Accessible mobile PWA (WCAG 2.2 AA-aligned) | axe 0 violations (36 scans), keyboard/focus tests, 320–844 px | automated VERIFIED; **screen-reader (TalkBack/VoiceOver/NVDA) MANUAL TEST REQUIRED** |
 | REQ-037 | Installable PWA, offline shell | manifest + service worker served (`/m/manifest.webmanifest`, `/m/sw.js` 200 over HTTPS) | PARTIALLY VERIFIED — install on device MANUAL |
 | REQ-038 | Colab notebooks for experiments (no serving) | `notebooks/` | see `notebooks/README.md` |
-| REQ-039 | CI: lint, types, tests, builds; heavy ML job manual | `.github/workflows/ci.yml`, `ml-tests.yml`; core-only env 114/114 locally | VERIFIED locally; GitHub run pending push |
+| REQ-039 | CI: lint, types, tests, builds; heavy ML job manual | `.github/workflows/ci.yml`, `ml-tests.yml`; GitHub run 40588359108: backend 116 passed (84% coverage), pip-audit clean, frontend 30+58, mobile E2E 2/2 on Ubuntu | VERIFIED |
 | REQ-040 | Prompt injection in signs treated as data | `test_prompt_injection_sign_is_read_as_data`, VLM `<ocr>` tagging + verifier | VERIFIED |

@@ -25,7 +25,7 @@ runs), so latencies are conservative and vary ±30 %.
 | ASR, Whisper small int8 | 80 clips | p50 1.20–1.26 s, p95 1.25–1.44 s | asr_eval |
 | Retrieval (hybrid, real embeddings) | 27 queries | p50 12 ms, p95 19 ms | memory_eval |
 | Answer composition incl. retrieval (evidence-only) | 51 questions | p50 11 ms, p95 19 ms | memory_eval |
-| Voice question → answer shown (incl. 3.5 s recording) | integrated E2E | EN 5.5 s, FR 10.6 s | integrated E2E (FR ASR 6.0 s — OPEN-001) |
+| Voice question → answer shown (incl. 3.5 s recording) | integrated E2E | EN 4.5 s, FR 5.0 s (re-run; one earlier FR run 10.6 s under CPU contention) | integrated E2E (ASR EN 0.69 s, FR 0.85–0.89 s) |
 
 Frame selection keeps the system responsive: only selected frames get the ~3 s analysis; duplicates cost a few
 ms (`refresh`). Sampling is 2 fps; analysis runs on a bounded drop-oldest queue so a slow CPU drops stale frames
@@ -92,7 +92,7 @@ identifies anyone (fail-safe direction). Synthetic TTS voices are cleaner than r
 ## 6. Tests
 | suite | result |
 |---|---|
-| Backend deterministic (pytest) | 116 passed (Windows); CI on Ubuntu: see IMPLEMENTATION_STATUS |
+| Backend deterministic (pytest) | 116 passed on Windows and on GitHub Ubuntu CI (run 40588359108, line coverage 84 %) |
 | Backend real-model (`-m ml`) | 8 passed |
 | Mobile unit/component (Vitest) | 58 passed |
 | Dashboard unit/component (Vitest) | 30 passed |
