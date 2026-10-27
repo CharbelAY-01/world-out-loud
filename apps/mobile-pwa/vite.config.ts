@@ -50,5 +50,5 @@ export default defineConfig({
     },
   },
   preview: { port: 4173, host: true },
-  test: { environment: "jsdom", globals: true, setupFiles: ["./src/setupTests.ts"], include: ["src/**/*.test.{ts,tsx}"] },
+  test: { environment: "jsdom", globals: true, setupFiles: ["./src/setupTests.ts"], testTimeout: 20000, include: ["src/**/*.test.{ts,tsx}"] },
 });

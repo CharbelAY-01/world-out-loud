@@ -1,0 +1,6 @@
+dist/
+coverage/
+e2e/.results/
+# screenshots are produced from Chromium's synthetic fake camera only (no real people/places);
+# regenerate with `npx playwright test` instead of committing large binaries if preferred
+e2e-integrated/.results/

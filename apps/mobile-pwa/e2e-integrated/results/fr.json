@@ -1,0 +1,12 @@
+{
+  "lang": "fr",
+  "transcript": "Qu'est-ce qui était écrit sur le panneau ? Qu'est-ce qui était écrit sur le panneau ?",
+  "transcript_original": "Qu'est-ce qui était écrit sur le panneau ? Qu'est-ce qui était écrit sur le panneau ?",
+  "answer": "Le panneau indique : « SORTIE DE SECOURS ».",
+  "asr_ms": 5984.6,
+  "server_answer_ms": 25.56,
+  "frames_stored": 1,
+  "live_ms": 875,
+  "first_text_frame_ms": 4934,
+  "ask_to_answer_ms": 10569
+}
