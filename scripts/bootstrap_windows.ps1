@@ -41,7 +41,7 @@ if ($CoreOnly) {
   & $pip @("-e", "backend[dev]")
 } else {
   Write-Host "== installing CPU torch (no CUDA download)"
-  & $pip @("torch==2.5.1", "torchvision==0.20.1", "--index-url", "https://download.pytorch.org/whl/cpu")
+  & $pip @("torch==2.14.1", "torchvision==0.29.1", "--index-url", "https://download.pytorch.org/whl/cpu")
   & $pip @("-e", "backend[ml,dev]")
 }
 

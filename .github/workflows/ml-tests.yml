@@ -23,7 +23,7 @@ jobs:
       - name: Install CPU torch + ML extras
         run: |
           uv venv .venv
-          uv pip install --python .venv/bin/python torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --python .venv/bin/python torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
           uv pip install --python .venv/bin/python -e ".[ml,dev]" piper-tts
       - name: Download models
         run: .venv/bin/python ../scripts/download_models.py

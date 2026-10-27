@@ -34,9 +34,8 @@ Mobile E2E: start a backend on :8012 (`WOL_DATA_DIR=../.dev-mobile WOL_ADMIN_PAS
 npx playwright test` (needs Google Chrome or Edge for H.264 playback).
 
 ### Integrated E2E (real models)
-1. `backend\.venv\Scripts\python scripts\make_speech_fixtures.py` (via `.venv-tools` with piper-tts) and create
-   the camera clips: render `exit_sign` and `sortie_secours` to `.dev-e2e/<id>.y4m` (640×360, 15 fps; snippet in
-   `docs/qa/TRACEABILITY_EVIDENCE.md`).
+1. Speech fixtures: `.venv-tools\Scripts\python scripts\make_speech_fixtures.py` (a tools venv with `piper-tts`);
+   camera clips: `backend\.venv\Scripts\python scripts\make_camera_clips.py` (→ `.dev-e2e/*.y4m`).
 2. Backend: `cd backend; $env:WOL_DATA_DIR="../.dev-e2e/data"; $env:WOL_ADMIN_PASSWORD="devpass";
    $env:HF_HUB_OFFLINE="1"; $env:WOL_PRELOAD_MODELS="true"; .venv\Scripts\python -m uvicorn app.main:app --port 8013`
 3. `cd apps/mobile-pwa; npx playwright test -c playwright.integrated.config.ts`
