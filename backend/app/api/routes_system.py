@@ -281,6 +281,7 @@ async def ingest_ws(ws: WebSocket) -> None:
     await ws.send_json({"type": "ready", "epoch": epoch})
     st.bus.publish("stream_status", session_id=sid, live=True, epoch=epoch, status="live", mime=mime)
     last_ack = time.monotonic()
+    last_auth = time.monotonic()
     reason = "client_closed"
     try:
         while True:
@@ -316,6 +317,15 @@ async def ingest_ws(ws: WebSocket) -> None:
                             ls.ingest_lag_ms = round(
                                 now_ms - (float(d["capture_ms"]) + ls.clock_offset_ms), 1
                             )
+            if time.monotonic() - last_auth > 10.0:  # revocation takes effect on open streams too
+                last_auth = time.monotonic()
+                with db_session() as db:
+                    d = db.get(Device, p.device_id) if p.device_id else None
+                    revoked = d is None or d.revoked
+                if revoked:
+                    reason = "revoked"
+                    await ws.close(code=4401, reason="device revoked")
+                    break
             if time.monotonic() - last_ack > 2.0:
                 last_ack = time.monotonic()
                 stats = ls.pipeline.stats

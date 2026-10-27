@@ -1,0 +1,41 @@
+# Optional, manual-only job: downloads open model weights (several GB) and runs real-model tests on a
+# CPU runner. Never runs automatically, so normal CI stays fast and free.
+name: ML tests (manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ml:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.11"
+      - name: Install CPU torch + ML extras
+        run: |
+          uv venv .venv
+          uv pip install --python .venv/bin/python torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install --python .venv/bin/python -e ".[ml,dev]" piper-tts
+      - name: Download models
+        run: .venv/bin/python ../scripts/download_models.py
+      - name: Speech fixtures (FR via Piper; EN SAPI voices are Windows-only)
+        run: .venv/bin/python ../scripts/make_speech_fixtures.py || echo "::warning::speech fixtures incomplete on Linux"
+      - name: Real-model tests
+        run: .venv/bin/python -m pytest -q -m ml
+      - name: Vision + memory evaluation
+        run: |
+          .venv/bin/python ../scripts/evaluate.py vision
+          .venv/bin/python ../scripts/evaluate.py retrieval
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: docs/qa/results

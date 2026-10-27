@@ -1,0 +1,142 @@
+# World Out Loud — an AI that describes the world out loud
+
+University proof of concept for *Multimedia Database and Image Processing* (Université Antonine, Fall 2026–2027).
+A phone camera streams live video to a laptop; the server keeps the **useful** frames (sharp, new,
+informative), reads signs (OCR), spots objects and stores everything in a multimedia database. The user asks
+out loud — *"What does that sign say?"*, *"What was written on the door I just passed?"* — and hears a short,
+evidence-based answer in **English or French**. A web dashboard shows the live stream, the memory timeline and
+every question with the frames that justify the answer.
+
+> **Safety:** this is a helper, **not** a replacement for a white cane, guide dog or mobility training. It never
+> says that anything is "safe", it says *"I'm not sure"* when evidence is weak, and it does not recognise faces.
+
+| Phone (PWA) — real answer from the integrated test | Dashboard — stored frame with OCR + detection evidence |
+|---|---|
+| <img src="apps/mobile-pwa/e2e-integrated/results/en-answer.png" width="260" alt="Phone live screen answering: The sign says EXIT"> | <img src="apps/dashboard/e2e/screenshots/desktop-1440-04-frame-drawer.png" width="560" alt="Dashboard frame drawer with ROOM 204 OCR box and door detection"> |
+
+Screenshots come from automated runs with Chromium's synthetic camera and synthetic scenes (no real people or places).
+
+## What works (verified in this environment)
+* **STREAM** — phone `getUserMedia` + `MediaRecorder` → authenticated WebSocket → ffmpeg → **HLS** for the dashboard
+  (measured: stream live ≈ 1 s, dashboard player delay ≈ 2.2 s) + 2 fps frames for analysis.
+* **REMEMBER** — frame selection (blur incl. motion blur, darkness, pHash+SSIM novelty, text likelihood, OCR
+  new-text check), classical enhancement (bonus), EasyOCR EN/FR, RT-DETR + OWL-ViT objects (incl. doors),
+  multilingual text + CLIP image embeddings in FAISS, SQLite metadata, faces blurred in stored frames.
+* **ASK** — push-to-talk or typed questions; local Whisper (faster-whisper base, CPU).
+* **ANSWER** — hybrid retrieval (time scope + OCR keywords + objects + semantic text/image + recency + quality),
+  grounded answer (deterministic evidence-only by default; optional VLM behind a fail-closed verifier),
+  spoken by the phone in EN/FR. Proactive "door-like object may be visible" notices (bonus, opt-in).
+* Measured on synthetic data: retrieval Recall@3 = 1.00, MRR 0.93; answers 27/27 correct, abstentions 15/15,
+  refusals 9/9, **0/51 fabricated or unsafe claims**; EN ASR WER 0.00 (clean). Details: [docs/qa/METRICS.md](docs/qa/METRICS.md).
+
+**Not yet verified:** a real phone (Android/iOS) end to end, real signs/voices, screen readers, user feedback —
+see [docs/qa/ACCEPTANCE_REPORT.md](docs/qa/ACCEPTANCE_REPORT.md). The project is therefore *not* QA-signed-off yet.
+
+## Architecture
+```mermaid
+flowchart LR
+  P[Phone PWA] -- "WSS video chunks" --> B[FastAPI]
+  P -- "audio / text question" --> B
+  B --> F[ffmpeg] -- HLS --> D[Dashboard]
+  F -- "JPEG 2 fps" --> W[Frame worker: select → enhance → OCR → detect → blur faces → embed]
+  W --> S[(SQLite + media + FAISS)]
+  B -- "retrieve → grounded answer → safety" --> P
+  P -- "speechSynthesis" --> U((User))
+```
+More: [architecture](docs/architecture/ARCHITECTURE.md) · [data model / ERD](docs/architecture/DATA_MODEL.md) ·
+[AI pipeline, thresholds, prompts](docs/architecture/AI_PIPELINE.md) · [OpenAPI](docs/architecture/openapi.json) ·
+[decisions](docs/ADR.md) · [design system](docs/ux/DESIGN_SYSTEM.md) · [UX spec](docs/ux/UX_SPEC.md) ·
+[accessibility](docs/ux/ACCESSIBILITY.md)
+
+## Stack
+Backend: Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2 + Alembic, SQLite, FAISS, OpenCV, imagehash, ffmpeg
+(bundled `imageio-ffmpeg`), EasyOCR, transformers (RT-DETR, OWL-ViT, SmolVLM/Qwen3-VL optional),
+sentence-transformers, faster-whisper. Frontend: React 18, TypeScript (strict), Vite 5, Tailwind 3, TanStack
+Query, React Router, Radix, hls.js, vite-plugin-pwa. Tests: pytest, Vitest + Testing Library, Playwright + axe,
+Ruff, mypy, ESLint (jsx-a11y). Everything is free/open source; **no paid service is needed**.
+
+| runtime matrix | status |
+|---|---|
+| Windows 11, CPU only (8 threads, 32 GB) | ✅ verified (development machine) |
+| Ubuntu CI runner, no models (deterministic doubles) | ✅ configured; core-only env verified locally (114/114) |
+| Google Colab CPU / free GPU | notebooks provided; see [notebooks/README.md](notebooks/README.md) |
+| Android Chrome / iOS Safari (real phone) | ⏳ manual test required |
+
+## Setup (Windows, PowerShell)
+Prerequisites (free): Python 3.11 (or [uv](https://docs.astral.sh/uv/)), Node.js 20+, Git. No GPU, no admin rights.
+```powershell
+git clone <your-private-repo-url> world-out-loud; cd world-out-loud
+powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1      # venv, CPU torch, npm, models (~3-6 GB), .env
+```
+`-CoreOnly` skips ML packages (deterministic fallbacks only); `-WithVlm` also fetches SmolVLM-256M.
+The admin password is written to `.env` (`WOL_ADMIN_PASSWORD`, gitignored).
+
+### Run for development
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\dev_windows.ps1 -Seed
+```
+* API + docs: http://127.0.0.1:8000/docs · health: http://127.0.0.1:8000/health
+* Phone app (desktop browser): http://localhost:5173/m/ · Dashboard: http://localhost:5174/dashboard/
+`-Seed` adds a clearly-labelled synthetic demo session (never shown as live). Stop with Ctrl+C in each window.
+
+### Run the live phone demo (LAN HTTPS, one origin)
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\demo_setup.ps1 -Seed      # builds apps, self-signed cert, TLS :8443
+```
+It prints `https://<laptop-ip>:8443/m/` (phone) and `/dashboard/`. Same Wi-Fi or phone hotspot; allow Python on
+private networks; accept the certificate warning once. Dashboard → *Devices & Sessions* → **Pair a phone** shows a
+6-digit code + QR (valid 5 min). On the phone: language → consent → pair → allow camera/mic → **Start session** →
+**Ask**. Details and caveats: [docs/DEPLOYMENT_AND_COLAB_LIMITS.md](docs/DEPLOYMENT_AND_COLAB_LIMITS.md).
+
+## Tests and metrics
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run_checks.ps1             # lint, types, all unit/integration tests, builds
+powershell -ExecutionPolicy Bypass -File scripts\run_checks.ps1 -WithMl     # + real-model tests
+backend\.venv\Scripts\python scripts\evaluate.py all                        # metrics -> docs/qa/results/
+```
+E2E instructions (mobile, dashboard, integrated real-model voice test): [docs/qa/TEST_PLAN.md](docs/qa/TEST_PLAN.md).
+Latest results: backend 116 + 8 real-model tests, mobile 58, dashboard 30 unit tests, mobile/dashboard/integrated
+Playwright suites passing, axe 0 violations — see [METRICS](docs/qa/METRICS.md) and
+[BUG_LOG](docs/qa/BUG_LOG.md) (22 bugs found by testing and fixed).
+
+## Colab notebooks (optional experiments)
+`notebooks/00…06` — environment check, model smoke tests, OCR/detection benchmark, embedding/search ablations,
+VLM grounded-QA experiments (SmolVLM / Qwen3-VL on a free GPU if available), multilingual ASR, export. They never
+serve the app; results are copied back manually. See [notebooks/README.md](notebooks/README.md).
+
+## Privacy and data retention
+Consent is required before a session; only video is streamed (no ambient audio); only selected frames are
+stored, with faces blurred; data is kept **24 h by default** (editable in the dashboard, swept every 5 min);
+*Erase my session* deletes media files, database rows and vector-index entries together (tested). All processing
+is local; nothing is sent to third parties; no telemetry. Test only with people who agree. No real images,
+recordings or tokens are committed.
+
+## Models and licences
+RT-DETR R18 (Apache-2.0), OWL-ViT B/32 (Apache-2.0), EasyOCR (Apache-2.0), paraphrase-multilingual-MiniLM-L12-v2
+(Apache-2.0), CLIP ViT-B/32 (MIT) + multilingual text tower (Apache-2.0), faster-whisper base/small (MIT),
+SmolVLM / SmolVLM2 / Qwen3-VL (Apache-2.0, optional). Repository licence: pending — see
+[LICENSE_DECISION.md](LICENSE_DECISION.md).
+
+## Limitations (honest list)
+* Real-phone streaming, real-world OCR/detection accuracy and real-voice ASR are **not yet measured**.
+* Default answers are evidence-only (OCR + object labels): they cannot describe colours, layouts or actions; the
+  optional VLM is slow on CPU (see notebooks for measured numbers).
+* French ASR is weaker than English on our synthetic voices (WER 0.22 vs 0.00 clean).
+* Object detection misses things; "not seen" is reported as "I'm not sure … that doesn't mean there isn't one".
+* Dashboard delay ≈ 2 s (HLS); not suitable for anything time-critical — and it is not a navigation aid.
+* Single laptop, single admin; not production hosting.
+
+## Repository layout
+```
+apps/mobile-pwa      accessible camera PWA (EN/FR)        apps/dashboard     operator dashboard
+packages/ui          design tokens + primitives           packages/shared-types  typed API client
+backend/app          FastAPI app (api, auth, core, database, models, services/*, workers)
+backend/alembic      migrations                            backend/tests      pytest suites
+datasets/            synthetic scene + speech fixture generators     notebooks/  Colab series
+scripts/             bootstrap/dev/demo/checks, seed, evaluate, cleanup, rebuild index, certs
+docs/                architecture, ux, qa, presentation, traceability, ADRs, status
+```
+
+## Team
+See [docs/TEAM_RESPONSIBILITIES.md](docs/TEAM_RESPONSIBILITIES.md) (to be filled by the team with real contributions).
+Presentation, demo script and expected questions: [docs/presentation/](docs/presentation/).

@@ -1,0 +1,6 @@
+# local notebook runs (never commit outputs, audio or the helper venv)
+outputs/
+outputs_local/
+.venv-nb/
+.ipynb_checkpoints/
+*.zip
