@@ -211,6 +211,25 @@ class FrameProcessor:
 
     TEXT_RECHECK_S = 4.0
 
+    def _best_ocr(self, original: np.ndarray, enh: Any) -> tuple[list[Any], str, dict[str, Any]]:
+        """OCR the original and, if enhancement ran, the enhanced frame; keep the more confident reading.
+        Measured on our eval set, enhancement rarely helps EasyOCR and can hurt (docs/qa/results/vision_eval.md),
+        so it must never replace a better reading of the original."""
+        res_o, model = self.services.run_ocr(original)
+        info: dict[str, Any] = {"model": model, "variant": "original"}
+        if not enh.changed:
+            return res_o, model, info
+        res_e, _ = self.services.run_ocr(enh.image)
+
+        def score(rs: list[Any]) -> float:
+            return sum((r.confidence or 0.5) * len(r.normalized) for r in rs)
+
+        info.update({"score_original": round(score(res_o), 2), "score_enhanced": round(score(res_e), 2)})
+        if score(res_e) > score(res_o):
+            info["variant"] = "enhanced"
+            return res_e, model, info
+        return res_o, model, info
+
     def _text_changed(
         self, task: FrameTask, decision: Any, dup_id: str | None
     ) -> tuple[Any, list[Any], str] | None:
@@ -235,7 +254,7 @@ class FrameProcessor:
         m = decision.metrics
         enh = enhance(task.image, m.flags, m.brightness)
         try:
-            results, model = self.services.run_ocr(enh.image if enh.changed else task.image)
+            results, model, _ = self._best_ocr(task.image, enh)
         except ModelUnavailable:
             return None
         new_text = " ".join(r.normalized for r in results)
@@ -314,13 +333,15 @@ class FrameProcessor:
 
         self.stage = "ocr"
         ocr_results: list[Any] = []
+        ocr_variant = "original"
         if pre is not None:
             ocr_results = pre[1]
-            prov["ocr"] = {"model": pre[2], "variant": variant}
+            prov["ocr"] = {"model": pre[2], "variant": "best-of"}
         else:
             try:
-                ocr_results, ocr_model = self.services.run_ocr(analysis_img)
-                prov["ocr"] = {"model": ocr_model, "variant": variant}
+                ocr_results, _, info = self._best_ocr(task.image, enh)
+                prov["ocr"] = info
+                ocr_variant = info["variant"]
             except ModelUnavailable as exc:
                 prov["ocr"] = {"error": str(exc)[:200]}
 
@@ -361,7 +382,7 @@ class FrameProcessor:
                         confidence=r.confidence,
                         bbox=r.bbox,
                         language=r.language,
-                        image_variant=variant,
+                        image_variant=ocr_variant,
                         model=prov.get("ocr", {}).get("model", ""),
                     )
                 )

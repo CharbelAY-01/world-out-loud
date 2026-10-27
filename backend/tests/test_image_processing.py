@@ -150,3 +150,16 @@ def test_face_blur_regions_changes_only_box():
     assert not np.array_equal(out[100:180, 100:180], img[100:180, 100:180])
     assert np.array_equal(out[400:500, 900:1000], img[400:500, 900:1000])
     assert blur_regions(img, []) is img
+
+
+def test_motion_blur_flagged_and_rejected_but_blank_wall_is_not():
+    """Regression (BUG-005): horizontal motion blur kept Laplacian variance high, OCR CER ~0.99."""
+    k = np.zeros((25, 25), np.float32)
+    k[12, :] = 1 / 25
+    moving = cv2.filter2D(scene_image("exit_sign"), -1, k)
+    q = m(moving)
+    assert "motion_blur" in q.flags and "blurry" in q.flags
+    sel = FrameSelector(CFG)
+    assert sel.evaluate(moving).reason == "motion_blur"
+    for sid in ("blank_wall", "exit_sign", "room_204_door"):
+        assert "motion_blur" not in m(scene_image(sid)).flags, sid

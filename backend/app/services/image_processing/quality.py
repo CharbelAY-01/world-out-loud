@@ -27,6 +27,8 @@ class QualityMetrics:
     text_score: float  # 0..1 heuristic likelihood of printed text (edge/MSER density)
     phash: str
     thumb: np.ndarray | None = None  # 64x36 blurred grey thumbnail for SSIM
+    anisotropy: float = 1.0  # min/max gradient energy across x/y on strong edges (motion blur -> ~0)
+    edge_density: float = 0.0
     flags: list[str] = field(default_factory=list)
 
 
@@ -66,6 +68,25 @@ def ssim(a: np.ndarray, b: np.ndarray) -> float:
 def hash_distance(a: str, b: str) -> float:
     """Normalised Hamming distance between two 64-bit pHash hex strings (0 = identical, 1 = opposite)."""
     return (imagehash.hex_to_hash(a) - imagehash.hex_to_hash(b)) / 64.0
+
+
+def gradient_stats(grey: np.ndarray) -> tuple[float, float]:
+    """(anisotropy, edge density). Linear motion blur suppresses gradients along the motion direction
+    while Laplacian variance can stay high, so it needs its own detector."""
+    g = grey.astype(np.float32)
+    gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
+    gy = cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3)
+    mag = np.hypot(gx, gy)
+    density = float((mag > 60).mean())
+    strong = mag > np.percentile(mag, 90)
+    if not strong.any():
+        return 1.0, density
+    ex, ey = float((gx[strong] ** 2).mean()), float((gy[strong] ** 2).mean())
+    return (min(ex, ey) / max(ex, ey) if max(ex, ey) > 0 else 1.0), density
+
+
+MOTION_ANISOTROPY = 0.12
+MIN_EDGE_DENSITY = 0.02  # below this the view is featureless and anisotropy is meaningless
 
 
 def text_likelihood(grey: np.ndarray) -> float:
@@ -125,8 +146,13 @@ def measure(
         phash=phash_hex(bgr),
         thumb=thumbnail(grey),
     )
+    m.anisotropy, m.edge_density = gradient_stats(grey)
     if m.sharpness < blur_threshold:
         m.flags.append("blurry")
+    if m.edge_density >= MIN_EDGE_DENSITY and m.anisotropy < MOTION_ANISOTROPY:
+        m.flags.append("motion_blur")
+        if "blurry" not in m.flags:
+            m.flags.append("blurry")
     if mean < dark_threshold:
         m.flags.append("dark")
     if mean > bright_threshold or m.clipped_bright > 0.35:

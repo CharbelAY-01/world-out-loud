@@ -33,6 +33,8 @@ class SelectionConfig:
     # 1-SSIM on 64x36 thumbnails below this = same view. pHash alone is unstable on featureless scenes
     # (noise flips DCT signs); SSIM alone misses exposure changes. A frame is a duplicate if EITHER says so.
     ssim_duplicate: float = 0.03
+    # strong linear motion blur smears text beyond OCR (measured CER ~0.99) -> reject
+    motion_reject_anisotropy: float = 0.08
     sharper_factor: float = 1.6
 
 
@@ -93,6 +95,8 @@ class FrameSelector:
         blur_limit = c.blur_threshold * c.hard_blur_factor * (0.5 if "dark" in m.flags else 1.0)
         if m.sharpness < blur_limit:
             return Decision("reject", "too_blurry", m, novelty)
+        if "motion_blur" in m.flags and m.anisotropy < c.motion_reject_anisotropy:
+            return Decision("reject", "motion_blur", m, novelty)
 
         if nearest is None:
             return Decision("keep", "first_view", m, novelty)

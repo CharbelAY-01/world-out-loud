@@ -10,7 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse, PlainTextResponse, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.convert import frame_detail, frame_out, media_token
@@ -18,6 +18,7 @@ from app.api.deps import admin, principal, session_for, state
 from app.api.schemas import (
     DeletionOut,
     FrameDetail,
+    NoticeOut,
     Page,
     RetentionIn,
     RetentionOut,
@@ -31,7 +32,7 @@ from app.api.schemas import (
 from app.auth.security import Principal, verify_media
 from app.core.media import decode_image
 from app.database.base import get_db
-from app.models.orm import AuditLog, Detection, Frame, OcrSpan, StreamSession
+from app.models.orm import AuditLog, Detection, Frame, OcrSpan, ProactiveNotice, StreamSession
 from app.models.orm import Query as QueryRow
 from app.services.retention.service import (
     delete_frame,
@@ -318,18 +319,24 @@ def list_frames(
     stmt = _frame_query(p, session_id, start, end, label, text, min_sharpness)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     if cursor:
+        # composite cursor "<iso captured_at>|<frame id>" so frames sharing a timestamp are never skipped
+        ts_s, _, last_id = cursor.partition("|")
         try:
-            cur = datetime.fromisoformat(cursor)
+            cur = datetime.fromisoformat(ts_s)
         except ValueError as exc:
             raise HTTPException(422, "invalid cursor") from exc
-        stmt = stmt.where(Frame.captured_at < cur)
-    rows = list(db.scalars(stmt.order_by(Frame.captured_at.desc()).limit(limit + 1)))
-    tok = media_token(st, "admin" if p.role == "admin" else f"session:{session_id}")
-    items = [
-        frame_out(f, tok if p.role == "admin" else media_token(st, f"session:{f.session_id}"))
-        for f in rows[:limit]
-    ]
-    nxt = rows[limit - 1].captured_at.isoformat() if len(rows) > limit else None
+        stmt = stmt.where(or_(Frame.captured_at < cur, and_(Frame.captured_at == cur, Frame.id < last_id)))
+    rows = list(
+        db.scalars(
+            stmt.options(selectinload(Frame.detections))
+            .order_by(Frame.captured_at.desc(), Frame.id.desc())
+            .limit(limit + 1)
+        )
+    )
+    tok = media_token(st, "admin") if p.role == "admin" else None
+    items = [frame_out(f, tok or media_token(st, f"session:{f.session_id}")) for f in rows[:limit]]
+    last = rows[limit - 1] if len(rows) > limit else None
+    nxt = f"{last.captured_at.isoformat()}|{last.id}" if last else None
     return Page(items=items, next_cursor=nxt, total=total)
 
 
@@ -390,6 +397,24 @@ def remove_frame(
     st.processor.forget_frames(sid, {frame_id})
     st.bus.publish("frame_deleted", session_id=sid, frame_id=frame_id, audience="admin")
     return DeletionOut(**rep.as_dict())
+
+
+@router.get("/sessions/{session_id}/notices", response_model=list[NoticeOut])
+def list_notices(
+    session_id: str,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    p: Principal = Depends(principal),
+) -> list[NoticeOut]:
+    """Past proactive notices (bonus feature) for a session, newest first."""
+    session_for(db, p, session_id)
+    rows = db.scalars(
+        select(ProactiveNotice)
+        .where(ProactiveNotice.session_id == session_id)
+        .order_by(ProactiveNotice.created_at.desc())
+        .limit(limit)
+    )
+    return [NoticeOut.model_validate(r) for r in rows]
 
 
 # ------------------------------------------------------------------ search
