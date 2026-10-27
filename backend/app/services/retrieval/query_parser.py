@@ -138,9 +138,12 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
     (
         "safety",
         re.compile(
-            r"\b(safe|safely|danger|dangerous|can i (cross|walk|go)|is it clear|clear to|"
-            r"sur pour|sans danger|securi|puis je (traverser|passer|avancer|marcher)|"
-            r"peut on traverser|est ce que je peux (traverser|passer))\b"
+            r"\b(safe|safely|danger|dangerous|can i (cross|walk|go|move|continue|proceed)|is it clear|clear to|"
+            r"(path|way|road|street|route|corridor|hallway) (is |ahead is )?(clear|free|open)|"
+            r"anything in my way|obstacles?|should i (go|walk|cross)|"
+            r"sur pour|sans danger|securi|puis je (traverser|passer|avancer|marcher|continuer)|"
+            r"peut on traverser|est ce que je peux (traverser|passer|avancer|marcher)|"
+            r"(chemin|voie|route|passage) (est )?(il |elle )?(libre|degage)|obstacles?|dois je (traverser|avancer))\b"
         ),
     ),
     (
@@ -161,14 +164,6 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
     ("count", re.compile(r"\b(how many|combien)\b")),
     ("attribute", re.compile(r"\b(colou?r|couleur|what time is|quelle heure|brand|marque de|size|taille)\b")),
     (
-        "find_object",
-        re.compile(
-            r"\b(is there|are there|do you see|can you see|where is|where s|wheres|"
-            r"any|y a t il|y a t il|est ce qu il y a|vois tu|voyez vous|ou est|ou se trouve|"
-            r"il y a)\b"
-        ),
-    ),
-    (
         "describe",
         re.compile(
             r"\b(in front|ahead|around me|what do you see|what can you see|describe|"
@@ -177,12 +172,21 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
             r"qu y a t il|qu est ce que c est|c est quoi)\b"
         ),
     ),
+    (
+        "find_object",
+        re.compile(
+            r"\b(is there|are there|do you see|can you see|where is|where s|wheres|"
+            r"any|y a t il|y a t il|est ce qu il y a|vois tu|voyez vous|ou est|ou se trouve|"
+            r"il y a)\b"
+        ),
+    ),
 ]
 
 _PAST = re.compile(
     r"\b(just passed|passed|i passed|went by|walked by|earlier|before|ago|previous|"
     r"previously|last|a moment ago|a minute ago|viens de passer|que j ai passe|tout a l heure|"
-    r"avant|il y a|precedent|precedente|dernier|derniere|plus tot|a l instant)\b"
+    # bare "il y a" means "there is"; "il y a 3 minutes" (ago) is handled by _N_MIN/_N_SEC
+    r"avant|precedent|precedente|dernier|derniere|plus tot|a l instant)\b"
 )
 _NOW = re.compile(
     r"\b(in front|right now|now|currently|this|these|ahead|devant|maintenant|actuellement|ici|cette|ces)\b"
@@ -285,7 +289,7 @@ def parse_query(text: str, language: str) -> ParsedQuery:
             break
     objects = find_objects(norm)
     # "read the sign" -> read_text even though "sign" is an object; "is there a door" -> find_object
-    if intent == "describe" and objects and re.search(r"\b(is there|are there|y a t il|il y a)\b", norm):
+    if intent == "describe" and objects:  # "is there a door in front of me?"
         intent = "find_object"
     if intent == "general" and objects:
         intent = "find_object"
