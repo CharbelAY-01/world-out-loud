@@ -4,7 +4,7 @@ Every claim in the traceability matrix maps to one of these executed commands. R
 
 | evidence | command | recorded result | artefact |
 |---|---|---|---|
-| backend deterministic suite | `cd backend; .venv\Scripts\python -m pytest -q` | 116 passed | — |
+| backend deterministic suite | `cd backend; .venv\Scripts\python -m pytest -q` | 122 passed (Windows + GitHub CI run 40592163562) | — |
 | backend real-model suite | `… -m pytest -q -m ml` (HF_HUB_OFFLINE=1) | 8 passed | — |
 | backend without ML extras (CI shape) | fresh venv `pip install -e backend[dev]`, pytest | 114 passed (before 2 later tests were added) | — |
 | lint / types | `ruff check app tests ../scripts`, `ruff format --check`, `mypy app` | clean; mypy 0 issues in 59 files | — |
