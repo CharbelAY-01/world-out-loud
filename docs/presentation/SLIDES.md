@@ -1,7 +1,7 @@
 # World Out Loud — presentation (12 slides, ~10 min + live demo)
 
 Markdown deck source (one `---` per slide; works with Marp/reveal-md, or paste into PowerPoint/Google Slides).
-*No .pptx is claimed to exist unless generated separately.* Speaker notes follow each slide under **Notes**.
+Editable PowerPoint version: [WorldOutLoud.pptx](WorldOutLoud.pptx) (12 slides with speaker notes; generator `build_deck.js`, pptxgenjs). Speaker notes follow each slide under **Notes**.
 All figures are from `docs/qa/METRICS.md` (synthetic data, CPU laptop).
 
 ---
