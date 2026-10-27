@@ -143,3 +143,18 @@ def test_log_redaction():
     s = redact("Authorization: Bearer abcdef123456 password=hunter22222 st=1793.abc.def")
     assert "abcdef123456" not in s and "hunter22222" not in s and "1793.abc.def" not in s
     assert redact("first: value") == "first: value"
+
+
+def test_ocr_reading_order_groups_lines():
+    """Regression (BUG-021): words on one line with slightly different tops were reordered."""
+    from app.services.ocr.engine import OcrResult, reading_order
+
+    def span(t, x0, y0, x1, y1):
+        return OcrResult(t, t.lower(), 0.9, [x0, y0, x1, y1], "en")
+
+    spans = [
+        span("204", 0.55, 0.198, 0.7, 0.26),
+        span("ROOM", 0.3, 0.205, 0.5, 0.262),
+        span("EXIT", 0.3, 0.5, 0.5, 0.56),
+    ]
+    assert [s.text for s in reading_order(spans)] == ["ROOM", "204", "EXIT"]

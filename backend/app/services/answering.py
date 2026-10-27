@@ -16,6 +16,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from app.models.orm import Frame
+from app.services.ocr.engine import reading_order
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.hybrid import Candidate, RetrievalResult, retrieve
 from app.services.retrieval.query_parser import ParsedQuery, parse_query
@@ -76,7 +77,7 @@ def _frame_text(frame: Frame, min_conf: float) -> tuple[str, float]:
     spans = [s for s in frame.ocr_spans if (s.confidence or 0.0) >= min_conf]
     if not spans:
         return "", 0.0
-    spans.sort(key=lambda s: (round(s.bbox[1], 2), s.bbox[0]))
+    spans = reading_order(spans)
     words = " ".join(s.text for s in spans).split()
     conf = min(s.confidence or 0.0 for s in spans)
     return " ".join(words[:MAX_TEXT_WORDS]), conf
