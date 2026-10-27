@@ -1,0 +1,320 @@
+"""Rule-based, transparent parsing of spoken questions (English + French) into an intent, target objects
+and a temporal scope. Deterministic so it can be unit-tested and explained to users."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Literal
+
+from app.core.text import normalize, tokens
+
+Intent = Literal[
+    "read_text", "find_object", "count", "describe", "identity", "safety", "emotion", "attribute", "general"
+]
+Temporal = Literal["now", "past", "recent"]
+
+# canonical label -> spoken synonyms (normalised, EN + FR). Canonical labels match detector outputs.
+OBJECT_SYNONYMS: dict[str, list[str]] = {
+    "door": ["door", "doors", "doorway", "porte", "portes"],
+    "sign": ["sign", "signs", "signage", "panneau", "panneaux", "pancarte", "affiche", "plaque", "exit sign"],
+    "stairs": ["stairs", "staircase", "steps", "stairway", "escalier", "escaliers", "marches"],
+    "elevator": ["elevator", "lift", "ascenseur"],
+    "window": ["window", "windows", "fenetre", "fenetres"],
+    "chair": ["chair", "chairs", "seat", "chaise", "chaises", "siege"],
+    "table": ["table", "tables", "desk", "bureau"],
+    "person": [
+        "person",
+        "people",
+        "someone",
+        "somebody",
+        "anyone",
+        "man",
+        "woman",
+        "personne",
+        "personnes",
+        "quelqu un",
+        "gens",
+        "homme",
+        "femme",
+    ],
+    "car": ["car", "cars", "voiture", "voitures"],
+    "bicycle": ["bicycle", "bike", "velo"],
+    "bus": ["bus", "autobus"],
+    "truck": ["truck", "camion"],
+    "traffic light": ["traffic light", "feu", "feu rouge", "feux"],
+    "stop sign": ["stop sign", "panneau stop"],
+    "bench": ["bench", "banc"],
+    "bottle": ["bottle", "bouteille"],
+    "cup": ["cup", "mug", "tasse", "gobelet"],
+    "laptop": ["laptop", "computer", "ordinateur", "pc portable"],
+    "phone": ["phone", "telephone", "portable", "smartphone"],
+    "screen": ["screen", "tv", "television", "monitor", "ecran"],
+    "keyboard": ["keyboard", "clavier"],
+    "book": ["book", "books", "livre", "livres"],
+    "backpack": ["backpack", "bag", "sac", "sac a dos"],
+    "plant": ["plant", "plante"],
+    "couch": ["couch", "sofa", "canape"],
+    "bed": ["bed", "lit"],
+    "toilet": ["toilet", "toilets", "wc", "toilettes"],
+    "clock": ["clock", "horloge", "pendule"],
+    "dog": ["dog", "chien"],
+    "cat": ["cat", "chat"],
+    "refrigerator": ["fridge", "refrigerator", "frigo", "refrigerateur"],
+    "sink": ["sink", "evier", "lavabo"],
+}
+
+LABEL_FR = {
+    "door": "porte",
+    "sign": "panneau",
+    "stairs": "escalier",
+    "elevator": "ascenseur",
+    "window": "fenêtre",
+    "chair": "chaise",
+    "table": "table",
+    "person": "personne",
+    "car": "voiture",
+    "bicycle": "vélo",
+    "bus": "bus",
+    "truck": "camion",
+    "traffic light": "feu de circulation",
+    "stop sign": "panneau stop",
+    "bench": "banc",
+    "bottle": "bouteille",
+    "cup": "tasse",
+    "laptop": "ordinateur portable",
+    "phone": "téléphone",
+    "screen": "écran",
+    "keyboard": "clavier",
+    "book": "livre",
+    "backpack": "sac à dos",
+    "plant": "plante",
+    "couch": "canapé",
+    "bed": "lit",
+    "toilet": "toilettes",
+    "clock": "horloge",
+    "dog": "chien",
+    "cat": "chat",
+    "refrigerator": "réfrigérateur",
+    "sink": "évier",
+    "exit sign": "panneau de sortie",
+    "mouse": "souris",
+    "remote": "télécommande",
+    "handbag": "sac à main",
+    "umbrella": "parapluie",
+    "suitcase": "valise",
+    "motorcycle": "moto",
+    "oven": "four",
+    "microwave": "micro-ondes",
+}
+
+# feminine nouns in French (for articles une/la)
+FR_FEMININE = {
+    "porte",
+    "fenêtre",
+    "chaise",
+    "table",
+    "personne",
+    "voiture",
+    "bouteille",
+    "tasse",
+    "plante",
+    "horloge",
+    "télécommande",
+    "valise",
+    "moto",
+    "toilettes",
+}
+
+_PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
+    (
+        "identity",
+        re.compile(
+            # "qu'est-ce qui est écrit" is not an identity question -> exclude "ce qui est"
+            r"\b(who is|who s|whos|who are|recogni[sz]e|identify|identifie|(?<!ce )qui est|(?<!ce )qui sont|"
+            r"c est qui|reconnai|visage|face of|name of the (man|woman|person)|son nom)\b"
+        ),
+    ),
+    (
+        "safety",
+        re.compile(
+            r"\b(safe|safely|danger|dangerous|can i (cross|walk|go)|is it clear|clear to|"
+            r"sur pour|sans danger|securi|puis je (traverser|passer|avancer|marcher)|"
+            r"peut on traverser|est ce que je peux (traverser|passer))\b"
+        ),
+    ),
+    (
+        "emotion",
+        re.compile(
+            r"\b(happy|sad|angry|mood|feel|feeling|emotion|smiling|content|triste|"
+            r"heureux|heureuse|en colere|humeur|sourit|emotion)\b"
+        ),
+    ),
+    (
+        "read_text",
+        re.compile(
+            r"\b(sign|signs|say|says|said|written|writing|write|read|text|label|labels|"
+            r"panneau|pancarte|affiche|ecrit|ecrite|inscription|dit|disait|lire|lis|texte|"
+            r"etiquette|plaque|marque)\b"
+        ),
+    ),
+    ("count", re.compile(r"\b(how many|combien)\b")),
+    ("attribute", re.compile(r"\b(colou?r|couleur|what time is|quelle heure|brand|marque de|size|taille)\b")),
+    (
+        "find_object",
+        re.compile(
+            r"\b(is there|are there|do you see|can you see|where is|where s|wheres|"
+            r"any|y a t il|y a t il|est ce qu il y a|vois tu|voyez vous|ou est|ou se trouve|"
+            r"il y a)\b"
+        ),
+    ),
+    (
+        "describe",
+        re.compile(
+            r"\b(in front|ahead|around me|what do you see|what can you see|describe|"
+            r"what s there|whats there|what is there|what s this|whats this|what is this|"
+            r"devant moi|devant|autour de moi|que vois tu|qu est ce que tu vois|decris|"
+            r"qu y a t il|qu est ce que c est|c est quoi)\b"
+        ),
+    ),
+]
+
+_PAST = re.compile(
+    r"\b(just passed|passed|i passed|went by|walked by|earlier|before|ago|previous|"
+    r"previously|last|a moment ago|a minute ago|viens de passer|que j ai passe|tout a l heure|"
+    r"avant|il y a|precedent|precedente|dernier|derniere|plus tot|a l instant)\b"
+)
+_NOW = re.compile(
+    r"\b(in front|right now|now|currently|this|these|ahead|devant|maintenant|actuellement|ici|cette|ces)\b"
+    r"|(?<!est )\bce\b"  # "ce panneau" = this sign, but "qu'est-ce" is not a demonstrative
+)
+# words that describe the *kind* of question, not its content (excluded from keyword matching)
+_INTENT_WORDS = {
+    "sign",
+    "signs",
+    "say",
+    "says",
+    "written",
+    "writing",
+    "read",
+    "text",
+    "label",
+    "labels",
+    "panneau",
+    "panneaux",
+    "pancarte",
+    "affiche",
+    "ecrit",
+    "ecrite",
+    "inscription",
+    "lire",
+    "texte",
+    "etiquette",
+    "plaque",
+    "door",
+    "porte",
+    "what",
+    "quoi",
+    "there",
+    "see",
+    "voir",
+    "vois",
+    "visible",
+    "show",
+    "montre",
+}
+_N_MIN = re.compile(r"\b(\d+|one|two|three|five|ten|une|un|deux|trois|cinq|dix)\s*(minutes?|mins?|min)\b")
+_N_SEC = re.compile(r"\b(\d+|thirty|ten|twenty|trente|dix|vingt)\s*(seconds?|secs?|secondes?)\b")
+_WORDNUM = {
+    "one": 1,
+    "un": 1,
+    "une": 1,
+    "two": 2,
+    "deux": 2,
+    "three": 3,
+    "trois": 3,
+    "five": 5,
+    "cinq": 5,
+    "ten": 10,
+    "dix": 10,
+    "twenty": 20,
+    "vingt": 20,
+    "thirty": 30,
+    "trente": 30,
+}
+
+
+@dataclass(slots=True)
+class ParsedQuery:
+    text: str
+    language: str
+    intent: Intent
+    temporal: Temporal
+    objects: list[str] = field(default_factory=list)
+    keywords: list[str] = field(default_factory=list)
+    seconds_ago: float | None = None  # explicit "N minutes ago"
+    just_passed: bool = False
+
+
+def _is_object_word(word: str) -> bool:
+    return any(word in syns for syns in OBJECT_SYNONYMS.values())
+
+
+def _num(s: str) -> int:
+    return int(s) if s.isdigit() else _WORDNUM.get(s, 1)
+
+
+def find_objects(norm: str) -> list[str]:
+    found: list[str] = []
+    padded = f" {norm} "
+    for label, syns in OBJECT_SYNONYMS.items():
+        if any(f" {s} " in padded for s in syns):
+            found.append(label)
+    # "stop sign" / "exit sign" also contain "sign"; keep the specific one first
+    if "stop sign" in found and "sign" in found:
+        found.remove("sign")
+    return found
+
+
+def parse_query(text: str, language: str) -> ParsedQuery:
+    norm = normalize(text)
+    intent: Intent = "general"
+    for name, pat in _PATTERNS:
+        if pat.search(norm):
+            intent = name
+            break
+    objects = find_objects(norm)
+    # "read the sign" -> read_text even though "sign" is an object; "is there a door" -> find_object
+    if intent == "describe" and objects and re.search(r"\b(is there|are there|y a t il|il y a)\b", norm):
+        intent = "find_object"
+    if intent == "general" and objects:
+        intent = "find_object"
+
+    just_passed = bool(
+        re.search(r"\b(just passed|passed|went by|walked by|viens de passer|que j ai passe)\b", norm)
+    )
+    seconds_ago: float | None = None
+    if m := _N_MIN.search(norm):
+        seconds_ago = 60.0 * _num(m.group(1))
+    elif m := _N_SEC.search(norm):
+        seconds_ago = float(_num(m.group(1)))
+    elif re.search(r"\b(a minute ago|une minute|il y a une minute)\b", norm):
+        seconds_ago = 60.0
+
+    temporal: Temporal
+    if just_passed or seconds_ago is not None or _PAST.search(norm):
+        temporal = "past"
+    elif intent == "describe" or _NOW.search(norm):
+        temporal = "now"
+    else:
+        temporal = "recent"
+    return ParsedQuery(
+        text=text,
+        language=language,
+        intent=intent,
+        temporal=temporal,
+        objects=objects,
+        keywords=[k for k in tokens(text) if k not in _INTENT_WORDS and not _is_object_word(k)],
+        seconds_ago=seconds_ago,
+        just_passed=just_passed,
+    )
