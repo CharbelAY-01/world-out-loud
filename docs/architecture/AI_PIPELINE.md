@@ -83,7 +83,8 @@ own space.
 3. Optional VLM (describe/general/attribute intents only) receives at most 2 frames plus an explicit evidence
    list; OCR text is wrapped in `<ocr>` tags and declared untrusted data. Its output must pass the verifier:
    no unsafe claim, no identity claim, every quoted string must appear in OCR (trigram ≥ 0.7), ≤ 3 sentences,
-   language check for French. Otherwise the evidence-only answer is used and the rejection reason is logged.
+   no prompt echo, at least a 4-word sentence, no colour words (unverifiable), French answers must contain French
+   function words. Otherwise the evidence-only answer is used and the rejection reason is logged.
 4. A final unsafe-claim scan runs on every answer (text outside quotation marks), so reading a sign that says
    "SAFE" aloud is possible, but the assistant itself can never claim safety.
 5. Every answer logs `mode`, `model`, `intent`, `abstained`, `reasons`, timings and evidence frames.

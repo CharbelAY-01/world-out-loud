@@ -35,6 +35,23 @@ WEIGHTS["identity"] = WEIGHTS["describe"]
 WEIGHTS["safety"] = WEIGHTS["describe"]
 WEIGHTS["emotion"] = WEIGHTS["describe"]
 
+# Situational adjustments to WEIGHTS (all score-fusion weights live in this module).
+READ_TEXT_NAMED_CONTENT = {"text": 0.25, "lexical": 0.4, "recency": 0.15, "sem_text": 0.1, "quality": 0.1}
+FIND_OBJECT_LEXICAL = 0.25  # "where did I see the toilets?" may be evidenced by sign text only
+READ_TEXT_ON_OBJECT = 0.3  # "what was written on the door I just passed" -> prefer frames with a door
+
+
+def fusion_weights(pq: ParsedQuery) -> dict[str, float]:
+    weights = dict(WEIGHTS.get(pq.intent, WEIGHTS["general"]))
+    if pq.intent == "read_text" and pq.keywords:  # named content must beat recency
+        weights.update(READ_TEXT_NAMED_CONTENT)
+    if pq.intent == "find_object":
+        weights["lexical"] = FIND_OBJECT_LEXICAL
+    if pq.intent == "read_text" and any(o != "sign" for o in pq.objects):
+        weights["object"] = READ_TEXT_ON_OBJECT
+    return weights
+
+
 JUST_PASSED_EXCLUDE_S = 4.0
 NOW_WIDEN_S = 60.0  # "what does this sign say?" just after the sign left the frame  # "the sign I just passed" must not be answered from what is in view now
 
@@ -160,15 +177,7 @@ def retrieve(
     elif pq.just_passed:
         pool = [f for f in frames if (now - f.last_seen_at).total_seconds() > JUST_PASSED_EXCLUDE_S]
 
-    weights = dict(WEIGHTS.get(pq.intent, WEIGHTS["general"]))
-    if pq.intent == "read_text" and pq.keywords:
-        # "what did the ELEVATOR sign say?" -> named content must beat recency
-        weights.update({"text": 0.25, "lexical": 0.4, "recency": 0.15, "sem_text": 0.1, "quality": 0.1})
-    if pq.intent == "find_object":
-        weights["lexical"] = 0.25  # "where did I see the toilets?" may be evidenced by sign text only
-    if pq.intent == "read_text" and any(o != "sign" for o in pq.objects):
-        # "what was written on the door I just passed" -> prefer frames where a door was detected
-        weights["object"] = 0.3
+    weights = fusion_weights(pq)
     sem_text: dict[str, float] = {}
     sem_image: dict[str, float] = {}
     t1 = time.perf_counter()

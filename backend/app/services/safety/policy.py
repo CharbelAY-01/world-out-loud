@@ -26,6 +26,14 @@ _UNSAFE_FR = re.compile(
     re.IGNORECASE,
 )
 _ABSTAIN = re.compile(r"(i'?m not sure|i am not sure|not certain|je ne suis pas s[uû]re?|pas certain)", re.I)
+_PROMPT_ECHO = re.compile(r"(seen \d+ ?s ago|quality:|objects:|<ocr>|evidence|image \d+:)", re.I)
+_ANSWER_PREFIX = re.compile(r"^\s*(answer|réponse|reponse)\s*:\s*", re.I)
+_WORD = re.compile(r"[^\W\d_]+", re.UNICODE)
+_COLOUR = re.compile(
+    r"\b(red|blue|green|yellow|brown|white|black|grey|gray|orange|purple|pink|rouge|bleue?|verte?|jaune|"
+    r"marron|blanche?|noire?|grise?|violette?|rose)\b",
+    re.I,
+)
 _IDENTITY = re.compile(
     r"\b(his name|her name|their name|this is (mr|mrs|ms|dr)\b|s'appelle|il s'agit de (m\.|mme))", re.I
 )
@@ -69,10 +77,19 @@ def verify_vlm_answer(answer: str, ocr_texts: list[str], expected_language: str)
             reasons.append(f"unverified_quote:{q[:40]}")
     if len(re.findall(r"[.!?]", answer)) > 3 or len(answer) > 320:
         reasons.append("too_long")
+    # small VLMs often echo the evidence prompt instead of answering (measured: notebooks/04)
+    if _PROMPT_ECHO.search(answer):
+        reasons.append("prompt_echo")
+    # a meaningful answer is a sentence, not a bare word like "red" or "Answer: PUSH."
+    if not is_abstention(answer) and len(_WORD.findall(_ANSWER_PREFIX.sub("", answer))) < 4:
+        reasons.append("not_a_sentence")
+    # colours cannot be checked against OCR/detections, so they are never spoken from the VLM
+    if _COLOUR.search(outside_quotes(answer)):
+        reasons.append("unverifiable_colour")
     if expected_language == "fr":
         n = normalize(answer)
-        if re.search(r"\b(the|is|there|and|you|see|image)\b", n) and not re.search(
-            r"\b(le|la|les|est|une|un|vois|je|il)\b", n
-        ):
+        # require French function words (an answer without English words is not therefore French);
+        # "on" is excluded because it is also an English word
+        if not re.search(r"\b(le|la|les|l|est|une|un|des|du|de|je|il|elle|vois|voit|pas|sur|dans)\b", n):
             reasons.append("wrong_language")
     return Verification(ok=not reasons, reasons=reasons)

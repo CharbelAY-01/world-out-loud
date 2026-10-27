@@ -158,3 +158,25 @@ def test_ocr_reading_order_groups_lines():
         span("EXIT", 0.3, 0.5, 0.5, 0.56),
     ]
     assert [s.text for s in reading_order(spans)] == ["ROOM", "204", "EXIT"]
+
+
+@pytest.mark.parametrize(
+    "answer,lang,reason",
+    [
+        ("red", "en", "not_a_sentence"),  # measured SmolVLM-256M output for a blank wall (notebooks/04)
+        ("Answer: PUSH.", "fr", "not_a_sentence"),
+        ("Answer: seen 22 s ago; quality: ok", "en", "prompt_echo"),
+        ("The door in front of you is brown and closed.", "en", "unverifiable_colour"),
+        ("I can see a door with a sign on it.", "fr", "wrong_language"),
+    ],
+)
+def test_vlm_verifier_rejects_measured_small_vlm_failures(answer, lang, reason):
+    """Regression (BUG-023): the verifier let meaningless small-VLM answers through."""
+    v = verify_vlm_answer(answer, ["PUSH", "EXIT"], lang)
+    assert not v.ok and reason in v.reasons, v.reasons
+
+
+def test_vlm_verifier_accepts_real_answers():
+    assert verify_vlm_answer("I can see a door with a sign that says “PUSH”.", ["PUSH"], "en").ok
+    assert verify_vlm_answer("Je vois une porte avec un panneau « PUSH ».", ["PUSH"], "fr").ok
+    assert verify_vlm_answer("I'm not sure.", [], "en").ok
