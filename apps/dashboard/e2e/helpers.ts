@@ -59,6 +59,11 @@ export async function shot(page: Page, info: TestInfo, name: string, fullPage = 
 
 /** Run axe (WCAG 2.x A/AA rules) and fail on serious/critical violations. Returns all violations for logging. */
 export async function axe(page: Page, label: string) {
+  // measure final colours: a theme switch animates colours for ~120 ms, and mid-transition
+  // values are neither theme (observed flaky color-contrast on nav links right after switching to dark)
+  await page
+    .waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"), null, { timeout: 3000 })
+    .catch(() => undefined);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
   const bad = res.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
   const summary = res.violations.map((v) => `${v.impact} ${v.id} (${v.nodes.length}): ${v.nodes.slice(0, 2).map((n) => n.target.join(" ")).join(" | ")}`);
