@@ -62,8 +62,11 @@ class Tone(MediaStreamTrack):
     async def recv(self) -> av.AudioFrame:
         await asyncio.sleep(max(0.0, self.start + self.pts / 48000 - time.monotonic()))
         t = (np.arange(960) + self.pts) / 48000
-        f = av.AudioFrame.from_ndarray((8000 * np.sin(2 * np.pi * self.hz * t)).astype(np.int16).reshape(1, -1),
-                                       format="s16", layout="mono")
+        f = av.AudioFrame.from_ndarray(
+            (8000 * np.sin(2 * np.pi * self.hz * t)).astype(np.int16).reshape(1, -1),
+            format="s16",
+            layout="mono",
+        )
         f.sample_rate, f.pts, f.time_base = 48000, self.pts, fractions.Fraction(1, 48000)
         self.pts += 960
         return f
@@ -73,12 +76,24 @@ async def run(a: argparse.Namespace) -> None:
     verify: Any = False if a.insecure else (a.ca or True)
     http = httpx.Client(base_url=a.base, verify=verify, timeout=20)
     admin = http.post("/api/v1/auth/login", json={"password": a.admin_password}).json()["token"]
-    code = http.post("/api/v1/devices/pairing-codes", headers={"Authorization": f"Bearer {admin}"}).json()["code"]
-    dev = http.post("/api/v1/devices/pair", json={"code": code, "name": "Synthetic test phone"}).json()["token"]
-    sid = http.post("/api/v1/sessions", headers={"Authorization": f"Bearer {dev}"},
-                    json={"language": a.language, "consent": True, "label": "Synthetic WebRTC phone"}).json()["id"]
-    status: dict[str, Any] = {"session_id": sid, "device_token_prefix": dev[:4], "call_states": [],
-                              "heard_peak_during_call": 0, "heard_peak_outside_call": 0}
+    code = http.post("/api/v1/devices/pairing-codes", headers={"Authorization": f"Bearer {admin}"}).json()[
+        "code"
+    ]
+    dev = http.post("/api/v1/devices/pair", json={"code": code, "name": "Synthetic test phone"}).json()[
+        "token"
+    ]
+    sid = http.post(
+        "/api/v1/sessions",
+        headers={"Authorization": f"Bearer {dev}"},
+        json={"language": a.language, "consent": True, "label": "Synthetic WebRTC phone"},
+    ).json()["id"]
+    status: dict[str, Any] = {
+        "session_id": sid,
+        "device_token_prefix": dev[:4],
+        "call_states": [],
+        "heard_peak_during_call": 0,
+        "heard_peak_outside_call": 0,
+    }
 
     def save() -> None:
         if a.status_file:
@@ -107,7 +122,9 @@ async def run(a: argparse.Namespace) -> None:
                 if track.kind != "audio":
                     continue
                 peak = int(np.abs(fr.to_ndarray()).max())
-                key = "heard_peak_during_call" if call_state["state"] == "active" else "heard_peak_outside_call"
+                key = (
+                    "heard_peak_during_call" if call_state["state"] == "active" else "heard_peak_outside_call"
+                )
                 status[key] = max(status[key], peak)
 
         asyncio.ensure_future(pump())
@@ -117,7 +134,8 @@ async def run(a: argparse.Namespace) -> None:
         offer = await pc.createOffer()
         await pc.setLocalDescription(offer)
         await ws.send(json.dumps({"type": "offer", "sdp": pc.localDescription.sdp}))
-        print(json.dumps({"session_id": sid}), flush=True)
+        print(json.dumps({"session_id": sid, "device_token": dev}), flush=True)
+        requested = False
         end = time.monotonic() + a.seconds
         while time.monotonic() < end:
             try:
@@ -126,6 +144,11 @@ async def run(a: argparse.Namespace) -> None:
                 save()
                 continue
             m = json.loads(raw)
+            if m["type"] == "presence" and a.request_call and not requested and m.get("operators", 0) > 0:
+                requested = True
+                await asyncio.sleep(a.request_delay)
+                await ws.send(json.dumps({"type": "call_request"}))
+                status["requested_call"] = True
             if m["type"] == "answer":
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=m["sdp"], type="answer"))
             elif m["type"] == "call_state":
@@ -153,6 +176,8 @@ def main() -> int:
     ap.add_argument("--seconds-per-scene", type=float, default=4.0)
     ap.add_argument("--seconds", type=float, default=90.0)
     ap.add_argument("--auto-accept", action="store_true")
+    ap.add_argument("--request-call", action="store_true", help="ask for a person once an operator is online")
+    ap.add_argument("--request-delay", type=float, default=2.0)
     ap.add_argument("--status-file")
     asyncio.run(run(ap.parse_args()))
     return 0

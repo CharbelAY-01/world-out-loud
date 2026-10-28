@@ -56,22 +56,45 @@ def init_ca(force: bool = False) -> x509.Certificate:
     if CA_CERT.exists() and CA_KEY.exists() and not force:
         return x509.load_pem_x509_certificate(CA_CERT.read_bytes())
     key = rsa.generate_private_key(public_exponent=65537, key_size=3072)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, CA_NAME),
-                      x509.NameAttribute(NameOID.ORGANIZATION_NAME, "World Out Loud (development)")])
+    name = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COMMON_NAME, CA_NAME),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "World Out Loud (development)"),
+        ]
+    )
     now = dt.datetime.now(dt.UTC)
     cert = (
-        x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=3 * 365))
+        .not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=3 * 365))
         .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
-        .add_extension(x509.KeyUsage(digital_signature=False, content_commitment=False, key_encipherment=False,
-                                     data_encipherment=False, key_agreement=False, key_cert_sign=True,
-                                     crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=False,
+                content_commitment=False,
+                key_encipherment=False,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=True,
+                crl_sign=True,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
         .add_extension(x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False)
         .sign(key, hashes.SHA256())
     )
-    _write_private(CA_KEY, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                             serialization.NoEncryption()))
+    _write_private(
+        CA_KEY,
+        key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+    )
     CA_CERT.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return cert
 
@@ -87,24 +110,46 @@ def issue(ips: list[str], hosts: list[str], days: int = 397) -> x509.Certificate
         ipaddress.ip_address(a)  # validate
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     now = dt.datetime.now(dt.UTC)
-    san = x509.SubjectAlternativeName([x509.DNSName(n) for n in dict.fromkeys(names)]
-                                      + [x509.IPAddress(ipaddress.ip_address(a)) for a in dict.fromkeys(addrs)])
+    san = x509.SubjectAlternativeName(
+        [x509.DNSName(n) for n in dict.fromkeys(names)]
+        + [x509.IPAddress(ipaddress.ip_address(a)) for a in dict.fromkeys(addrs)]
+    )
     cert = (
         x509.CertificateBuilder()
         .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "World Out Loud dev server")]))
-        .issuer_name(ca_cert.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(minutes=5)).not_valid_after(now + dt.timedelta(days=days))
+        .issuer_name(ca_cert.subject)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - dt.timedelta(minutes=5))
+        .not_valid_after(now + dt.timedelta(days=days))
         .add_extension(san, critical=False)
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
-        .add_extension(x509.KeyUsage(digital_signature=True, content_commitment=False, key_encipherment=True,
-                                     data_encipherment=False, key_agreement=False, key_cert_sign=False,
-                                     crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
+        .add_extension(
+            x509.KeyUsage(
+                digital_signature=True,
+                content_commitment=False,
+                key_encipherment=True,
+                data_encipherment=False,
+                key_agreement=False,
+                key_cert_sign=False,
+                crl_sign=False,
+                encipher_only=False,
+                decipher_only=False,
+            ),
+            critical=True,
+        )
         .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
-        .add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False)  # type: ignore[arg-type]
+        .add_extension(
+            x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), critical=False
+        )  # type: ignore[arg-type]
         .sign(ca_key, hashes.SHA256())  # type: ignore[arg-type]
     )
-    _write_private(LEAF_KEY, key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                                               serialization.NoEncryption()))
+    _write_private(
+        LEAF_KEY,
+        key.private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        ),
+    )
     # full chain (leaf + CA) so clients that do not have the CA cached can still build the path
     LEAF_CERT.write_bytes(cert.public_bytes(serialization.Encoding.PEM) + CA_CERT.read_bytes())
     return cert
@@ -131,7 +176,8 @@ def info() -> dict[str, object]:
         leaf = x509.load_pem_x509_certificates(LEAF_CERT.read_bytes())[0]
         san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
         out["server_sans"] = [str(v) for v in san.get_values_for_type(x509.DNSName)] + [
-            str(v) for v in san.get_values_for_type(x509.IPAddress)]
+            str(v) for v in san.get_values_for_type(x509.IPAddress)
+        ]
         out["server_expires"] = leaf.not_valid_after_utc.isoformat()
         out["server_sha256"] = fingerprint(leaf)
     return out
@@ -150,10 +196,14 @@ def main() -> int:
     a = ap.parse_args()
     if a.cmd == "init-ca":
         ca = init_ca(a.force)
-        print(f"local CA ready: {CA_CERT}\nSHA-256 {fingerprint(ca)}\n(private key {CA_KEY} - never share it)")
+        print(
+            f"local CA ready: {CA_CERT}\nSHA-256 {fingerprint(ca)}\n(private key {CA_KEY} - never share it)"
+        )
     elif a.cmd == "issue":
         leaf = issue(a.ip, a.host)
-        print(f"server certificate: {LEAF_CERT}  (key {LEAF_KEY})  valid until {leaf.not_valid_after_utc:%Y-%m-%d}")
+        print(
+            f"server certificate: {LEAF_CERT}  (key {LEAF_KEY})  valid until {leaf.not_valid_after_utc:%Y-%m-%d}"
+        )
     elif a.cmd == "export":
         for p in export_public():
             print(f"public CA certificate for test phones: {p}")

@@ -38,21 +38,29 @@ router = APIRouter(tags=["webrtc"])
 logger = logging.getLogger("wol.rtc")
 
 
-def origin_allowed(ws: WebSocket, allowed: list[str]) -> bool:
+def _is_loopback_origin(origin: str) -> bool:
+    host = origin.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
+    return host in ("localhost", "127.0.0.1", "[::1]")
+
+
+def origin_allowed(ws: WebSocket, allowed: list[str], dev: bool = False) -> bool:
     """Reject cross-site WebSocket hijacking: browsers always send Origin; it must be this server or an
     explicitly allowed dev origin. Non-browser clients (tests, tools) send no Origin and still need a token."""
     origin = ws.headers.get("origin")
     if origin is None:
         return True
     host = ws.headers.get("host", "")
-    return origin in allowed or origin.split("://", 1)[-1] == host
+    if origin in allowed or origin.split("://", 1)[-1] == host:
+        return True
+    # dev servers proxy /api with changeOrigin (Host is rewritten): accept loopback pages in dev/test only
+    return dev and _is_loopback_origin(origin)
 
 
 @router.websocket("/api/v1/rtc/signal")
 async def rtc_signal(ws: WebSocket) -> None:
     st = get_state()
     await ws.accept()
-    if not origin_allowed(ws, st.settings.cors_origins):
+    if not origin_allowed(ws, st.settings.cors_origins, dev=st.settings.env in ("dev", "test")):
         await ws.close(code=4403, reason="origin not allowed")
         return
     p_auth, hello = await _auth_ws(ws)

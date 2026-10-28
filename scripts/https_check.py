@@ -51,13 +51,23 @@ def cert_checks(ip: str) -> list[bool]:
     res.append(check("server certificate is signed by the local CA (not self-signed)", signed))
     san = leaf.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
     ips = [str(a) for a in san.get_values_for_type(x509.IPAddress)]
-    res.append(check(f"certificate SAN contains {ip}", ipaddress.ip_address(ip) in
-                     [ipaddress.ip_address(a) for a in ips], f"SAN IPs: {', '.join(ips)}"))
+    res.append(
+        check(
+            f"certificate SAN contains {ip}",
+            ipaddress.ip_address(ip) in [ipaddress.ip_address(a) for a in ips],
+            f"SAN IPs: {', '.join(ips)}",
+        )
+    )
     eku = leaf.extensions.get_extension_for_class(x509.ExtendedKeyUsage).value
-    res.append(check("certificate is for TLS servers (EKU serverAuth)",
-                     x509.oid.ExtendedKeyUsageOID.SERVER_AUTH in eku))
+    res.append(
+        check(
+            "certificate is for TLS servers (EKU serverAuth)", x509.oid.ExtendedKeyUsageOID.SERVER_AUTH in eku
+        )
+    )
     days = (leaf.not_valid_after_utc - leaf.not_valid_before_utc).days
-    res.append(check("server certificate lifetime <= 397 days (iOS/Chrome limits)", days <= 398, f"{days} days"))
+    res.append(
+        check("server certificate lifetime <= 397 days (iOS/Chrome limits)", days <= 398, f"{days} days")
+    )
     return res
 
 
@@ -86,21 +96,38 @@ def main() -> int:
         try:
             with httpx.Client(verify=ctx, timeout=10) as c:
                 h = c.get(f"{base}/health")
-                results.append(check("TLS handshake verified against the local CA + /health", h.status_code == 200,
-                                     f"HTTP {h.status_code}"))
+                results.append(
+                    check(
+                        "TLS handshake verified against the local CA + /health",
+                        h.status_code == 200,
+                        f"HTTP {h.status_code}",
+                    )
+                )
                 for path in ("/m/", "/dashboard/"):
                     r = c.get(base + path)
-                    results.append(check(f"{path} served over HTTPS", r.status_code == 200 and "<html" in r.text.lower(),
-                                         f"HTTP {r.status_code}"))
+                    results.append(
+                        check(
+                            f"{path} served over HTTPS",
+                            r.status_code == 200 and "<html" in r.text.lower(),
+                            f"HTTP {r.status_code}",
+                        )
+                    )
                 plain = None
                 try:
                     plain = httpx.get(f"http://{a.ip}:{a.port}/health", timeout=3).status_code
                 except Exception:
                     plain = None
-                results.append(check("plain HTTP is NOT served on the secure port", plain is None,
-                                     "refused/failed as expected" if plain is None else f"got HTTP {plain}"))
+                results.append(
+                    check(
+                        "plain HTTP is NOT served on the secure port",
+                        plain is None,
+                        "refused/failed as expected" if plain is None else f"got HTTP {plain}",
+                    )
+                )
         except Exception as exc:
-            results.append(check("TLS handshake verified against the local CA", False, f"{type(exc).__name__}: {exc}"))
+            results.append(
+                check("TLS handshake verified against the local CA", False, f"{type(exc).__name__}: {exc}")
+            )
         ok, detail = asyncio.run(ws_check(f"wss://{a.ip}:{a.port}/api/v1/rtc/signal", ctx))
         results.append(check("WSS signaling upgrade through TLS", ok, detail))
     offenders = []
@@ -116,8 +143,13 @@ def main() -> int:
     for src in (ROOT / "packages").rglob("*.ts*"):
         for m in SOURCE_LITERAL.finditer(src.read_text("utf-8", errors="ignore")):
             offenders.append(f"{src.relative_to(ROOT)}: {m.group(0)}")
-    results.append(check("no insecure http:// / ws:// URLs fetched by the apps or hard-coded in app source (no mixed content)",
-                         not offenders, "; ".join(offenders[:3])))
+    results.append(
+        check(
+            "no insecure http:// / ws:// URLs fetched by the apps or hard-coded in app source (no mixed content)",
+            not offenders,
+            "; ".join(offenders[:3]),
+        )
+    )
     print(f"\n{sum(results)}/{len(results)} checks passed")
     return 0 if all(results) else 1
 

@@ -96,6 +96,7 @@ class CallState:
         return {
             "state": self.state,
             "initiator": self.initiator,
+            "holder": self.operator_conn,  # dashboard connection that holds the call (its mic is forwarded)
             "duration_s": round(time.monotonic() - self.started_at, 1) if self.started_at else None,
             "last_end_reason": self.last_end_reason,
         }
