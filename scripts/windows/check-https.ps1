@@ -1,0 +1,29 @@
+<#
+.SYNOPSIS
+  Verify the secure LAN setup (run while start-secure.ps1 is running): certificate chain and SAN, TLS
+  handshake against the local CA, HTTPS pages, WSS signaling upgrade, no mixed content, firewall rule.
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File scripts\windows\check-https.ps1
+#>
+param([string]$Ip, [int]$Port = 8443)
+$Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$py = "$Root\backend\.venv\Scripts\python.exe"
+if (-not $Ip) {
+  $Ip = (& $py "$Root\scripts\https_local_ca.py" info | ConvertFrom-Json).server_sans |
+    Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' -and $_ -ne "127.0.0.1" } | Select-Object -First 1
+}
+& $py "$Root\scripts\https_check.py" --ip $Ip --port $Port
+$code = $LASTEXITCODE
+
+$rule = Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction SilentlyContinue |
+  Where-Object { ($_ | Get-NetFirewallPortFilter).LocalPort -contains "$Port" }
+if ($rule) { Write-Host "PASS  Windows Firewall allows inbound TCP $Port ($($rule[0].DisplayName))" }
+else {
+  Write-Host "WARN  No inbound firewall rule for TCP $Port. In an ADMIN PowerShell run:"
+  Write-Host "      New-NetFirewallRule -DisplayName 'World Out Loud HTTPS $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Private"
+}
+Write-Host "NOTE  WebRTC media uses UDP on dynamic ports chosen by Python; allow 'python.exe' when Windows asks,"
+Write-Host "      or add an inbound UDP rule for backend\.venv\Scripts\python.exe on the Private profile."
+$profile = (Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory
+if ($profile -eq "Public") { Write-Host "NOTE  This network is 'Public' in Windows; rules limited to 'Private' will not apply." }
+exit $code

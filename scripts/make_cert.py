@@ -1,4 +1,7 @@
-"""Create a self-signed TLS certificate for LAN HTTPS demos (phones require a secure context for the
+"""SUPERSEDED by scripts/https_local_ca.py + scripts/windows/setup-https.ps1 (a trusted local CA chain;
+self-signed leaf certificates make phones show warnings and are not a proper secure setup).
+
+Create a self-signed TLS certificate for LAN HTTPS demos (phones require a secure context for the
 camera/microphone). The certificate covers localhost and this laptop's LAN IPv4 addresses.
 
     backend\\.venv\\Scripts\\python scripts\\make_cert.py      -> certs/wol-dev.crt, certs/wol-dev.key
