@@ -26,6 +26,7 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.api.deps import resolve_token
 from app.api.routes_system import _auth_ws
 from app.database.base import db_session
 from app.models.orm import StreamSession
@@ -79,9 +80,18 @@ async def rtc_signal(ws: WebSocket) -> None:
     except SignalError as exc:
         await ws.close(code=4429, reason=str(exc))
         return
+    token = str(hello.get("token", ""))
     try:
         while True:
-            raw = await ws.receive_text()
+            try:
+                raw = await asyncio.wait_for(ws.receive_text(), timeout=st.settings.rtc_reauth_s)
+            except TimeoutError:
+                with db_session() as db:
+                    still_valid = resolve_token(db, token) is not None
+                if not still_valid:  # device revoked / admin token expired while connected
+                    await ws.close(code=4401, reason="credentials revoked")
+                    break
+                continue
             if len(raw) > st.settings.rtc_max_message_bytes:
                 await ws.close(code=1009, reason="message too large")
                 break

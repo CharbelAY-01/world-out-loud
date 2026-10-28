@@ -116,7 +116,7 @@ def _free_port() -> int:
 
 @pytest.fixture
 def live_server(tmp_path: Path) -> Iterator[str]:
-    app = create_app(make_settings(tmp_path, analysis_fps=2.0))
+    app = create_app(make_settings(tmp_path, analysis_fps=2.0, rtc_reauth_s=1.0))
     port = _free_port()
     server = uvicorn.Server(
         uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", ws="websockets")
@@ -366,5 +366,25 @@ def test_signaling_authorization_and_validation(live_server: str):
             with pytest.raises(websockets.ConnectionClosed) as ei:
                 await ws.recv()
             assert ei.value.rcvd.code == 1009
+
+    asyncio.run(scenario())
+
+
+def test_revoked_device_signaling_socket_is_closed(live_server: str):
+    ids = _setup(live_server)
+    c = httpx.Client(base_url=f"http://{live_server}", headers={"Authorization": f"Bearer {ids['admin']}"})
+    dev_id = httpx.get(
+        f"http://{live_server}/api/v1/auth/me", headers={"Authorization": f"Bearer {ids['device']}"}
+    ).json()["device_id"]
+
+    async def scenario() -> None:
+        async with websockets.connect(f"ws://{live_server}/api/v1/rtc/signal") as ws:
+            await ws.send(json.dumps({"token": ids["device"], "session_id": ids["session"]}))
+            assert json.loads(await ws.recv())["type"] == "ready"
+            c.delete(f"/api/v1/devices/{dev_id}")
+            with pytest.raises(websockets.ConnectionClosed) as ei:
+                for _ in range(20):
+                    await asyncio.wait_for(ws.recv(), 5)
+            assert ei.value.rcvd.code == 4401
 
     asyncio.run(scenario())
