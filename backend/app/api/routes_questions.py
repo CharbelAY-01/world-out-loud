@@ -88,7 +88,7 @@ def _ensure_current_view(st: AppState, session_id: str, text: str, language: str
     pq = parse_query(text, language)
     if pq.temporal != "now":
         return False
-    latest = st.streams.latest_frame(session_id)
+    latest = st.rtc.latest_frame(session_id) or st.streams.latest_frame(session_id)
     if latest is None:
         return False
     img, ts = latest
