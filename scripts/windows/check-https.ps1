@@ -22,8 +22,15 @@ else {
   Write-Host "WARN  No inbound firewall rule for TCP $Port. In an ADMIN PowerShell run:"
   Write-Host "      New-NetFirewallRule -DisplayName 'World Out Loud HTTPS $Port' -Direction Inbound -Protocol TCP -LocalPort $Port -Action Allow -Profile Private"
 }
-Write-Host "NOTE  WebRTC media uses UDP on dynamic ports chosen by Python; allow 'python.exe' when Windows asks,"
-Write-Host "      or add an inbound UDP rule for backend\.venv\Scripts\python.exe on the Private profile."
+$bases = @(& $py -c "import sys,os; b=sys._base_executable; print(b); print(os.path.realpath(b))") | Select-Object -Unique
+$base = $bases[0]
+$udp = Get-NetFirewallRule -Direction Inbound -Enabled True -Action Allow -ErrorAction SilentlyContinue |
+  Where-Object { ($bases -contains ($_ | Get-NetFirewallApplicationFilter).Program) -and (($_ | Get-NetFirewallPortFilter).Protocol -in @("UDP","Any")) }
+if ($udp) { Write-Host "PASS  Windows Firewall allows inbound UDP for $base (WebRTC media)" }
+else {
+  Write-Host "WARN  WebRTC media uses UDP on dynamic ports; no inbound UDP rule for $base. In an ADMIN PowerShell run:"
+  Write-Host "      New-NetFirewallRule -DisplayName 'World Out Loud WebRTC media (Python)' -Direction Inbound -Protocol UDP -Program '$base' -Action Allow -Profile Private,Public"
+}
 $profile = (Get-NetConnectionProfile | Select-Object -First 1).NetworkCategory
 if ($profile -eq "Public") { Write-Host "NOTE  This network is 'Public' in Windows; rules limited to 'Private' will not apply." }
 exit $code
