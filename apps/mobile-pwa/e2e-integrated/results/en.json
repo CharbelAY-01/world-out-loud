@@ -1,12 +1,12 @@
 {
   "lang": "en",
-  "transcript": "What does the sign say?",
-  "transcript_original": "What does the sign say?",
+  "transcript": "What does the sign say? What does the sign say?",
+  "transcript_original": "What does the sign say? What does the sign say?",
   "answer": "The sign says: “EXIT”.",
-  "asr_ms": 689.5,
-  "server_answer_ms": 27.56,
+  "asr_ms": 909.4,
+  "server_answer_ms": 55.73,
   "frames_stored": 1,
-  "live_ms": 1025,
-  "first_text_frame_ms": 7100,
-  "ask_to_answer_ms": 4451
+  "live_ms": 879,
+  "first_text_frame_ms": 2955,
+  "ask_to_answer_ms": 5026
 }

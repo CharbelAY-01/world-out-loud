@@ -32,6 +32,7 @@ const media = (video: string, audio: string) => ({
 
 export default defineConfig({
   testDir: "./e2e-integrated",
+  testMatch: "integrated.spec.ts",
   outputDir: "./e2e-integrated/.results",
   timeout: 300_000,
   expect: { timeout: 20_000 },
