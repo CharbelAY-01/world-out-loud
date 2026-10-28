@@ -10,7 +10,9 @@ import threading
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,22 +20,23 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select
 
-from app.api import routes_auth, routes_questions, routes_sessions, routes_system
+from app.api import routes_auth, routes_questions, routes_rtc, routes_sessions, routes_system
 from app.auth.security import RateLimiter, hash_password
 from app.core.config import REPO_ROOT, Settings, get_settings
 from app.core.events import EventBus
 from app.core.logging import configure_logging
 from app.core.media import MediaStore
 from app.database.base import db_session, init_engine
-from app.models.orm import EmbeddingRecord
+from app.models.orm import EmbeddingRecord, StreamSession
 from app.services.answering import AnswerService
 from app.services.container import AIServices
 from app.services.embeddings.vector_store import VectorStore
 from app.services.retention.service import cleanup_orphans, get_retention_hours, purge_expired
 from app.services.safety.proactive import ProactiveConfig, ProactiveEngine
 from app.services.streaming.manager import StreamManager
+from app.services.webrtc.rooms import RtcManager
 from app.state import AppState, set_state
-from app.workers.frame_processor import FrameProcessor
+from app.workers.frame_processor import FrameProcessor, FrameTask
 
 logger = logging.getLogger("wol")
 
@@ -107,7 +110,37 @@ def build_state(s: Settings) -> AppState:
         list_size=s.hls_list_size,
         chunk_queue=s.stream_chunk_queue,
     )
+
+    def on_rtc_frame(session_id: str, img: Any, ts: datetime) -> None:
+        processor.submit(FrameTask(session_id, img, ts, source="stream"))
+
+    def on_phone_state(session_id: str, live: bool) -> None:
+        def update() -> None:
+            with db_session() as db:
+                sess = db.get(StreamSession, session_id)
+                if sess is None or sess.status == "ended":
+                    return
+                if live:
+                    sess.status, sess.stream_mime = "live", "webrtc"
+                    sess.stream_epoch += 1
+                elif sess.status == "live":
+                    sess.status = "interrupted"
+
+        threading.Thread(target=update, name="rtc-state", daemon=True).start()
+
+    rtc = RtcManager(
+        ice_servers=s.rtc_ice_servers,
+        analysis_fps=s.analysis_fps,
+        max_viewers=s.rtc_max_viewers,
+        viewer_fps=s.rtc_viewer_fps,
+        ring_timeout_s=s.rtc_ring_timeout_s,
+        operator_name=s.operator_name,
+        on_frame=on_rtc_frame,
+        on_phone_state=on_phone_state,
+        publish=bus.publish,
+    )
     return AppState(
+        rtc=rtc,
         settings=s,
         media=media,
         vectors=vectors,
@@ -151,6 +184,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         st.bus.bind(asyncio.get_running_loop())
         set_state(st)
         st.processor.start()
+        st.rtc.start()
         if s.preload_models:
             threading.Thread(target=st.services.preload, name="preload", daemon=True).start()
         sweeper = asyncio.create_task(_retention_loop(st))
@@ -161,6 +195,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sweeper.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await sweeper
+            await st.rtc.stop()
             await asyncio.to_thread(st.streams.stop_all)
             await asyncio.to_thread(st.processor.stop)
             set_state(None)
@@ -189,7 +224,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         resp.headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=()")
         return resp
 
-    for r in (routes_system.router, routes_auth.router, routes_sessions.router, routes_questions.router):
+    for r in (
+        routes_system.router,
+        routes_auth.router,
+        routes_sessions.router,
+        routes_questions.router,
+        routes_rtc.router,
+    ):
         app.include_router(r)
 
     # Serve built frontends (single-origin HTTPS demo). Dev uses the Vite servers instead.

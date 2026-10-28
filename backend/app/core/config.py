@@ -91,6 +91,16 @@ class Settings(BaseSettings):
     preload_models: bool = False
     cpu_threads: int = 4
 
+    # --- WebRTC (live video + human call audio) ---
+    # LAN-only by default: no STUN/TURN. Add e.g. "stun:stun.l.google.com:19302" only if a network needs it
+    # (STUN discovers public addresses; it does NOT relay media - that needs a TURN server).
+    rtc_ice_servers: list[str] = []
+    rtc_max_viewers: int = 3
+    rtc_viewer_fps: float = 15.0
+    rtc_ring_timeout_s: float = 30.0
+    operator_name: str = "your helper"  # spoken to the phone user, e.g. "your helper wants to talk"
+    rtc_max_message_bytes: int = 70_000
+
     # --- proactive bonus ---
     proactive_cooldown_s: float = 45.0
     proactive_global_min_interval_s: float = 12.0

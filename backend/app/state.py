@@ -12,6 +12,7 @@ from app.services.answering import AnswerService
 from app.services.container import AIServices
 from app.services.embeddings.vector_store import VectorStore
 from app.services.streaming.manager import StreamManager
+from app.services.webrtc.rooms import RtcManager
 from app.workers.frame_processor import FrameProcessor
 
 
@@ -24,6 +25,7 @@ class AppState:
     bus: EventBus
     processor: FrameProcessor
     streams: StreamManager
+    rtc: RtcManager
     answers: AnswerService
     limiter: RateLimiter
     admin_password_hash: str
