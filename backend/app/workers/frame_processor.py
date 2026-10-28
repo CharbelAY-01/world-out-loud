@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("wol.frames")
 
+# same threshold the answer composer uses to call a reading "confident" (answering.CONFIDENT_OCR)
+CLEARER_TEXT_BELOW = 0.55
+
 
 @dataclass(slots=True)
 class FrameTask:
@@ -210,6 +213,7 @@ class FrameProcessor:
             logger.exception("could not record job")
 
     TEXT_RECHECK_S = 4.0
+    last_text_reason = "new_text"
 
     def _best_ocr(self, original: np.ndarray, enh: Any) -> tuple[list[Any], str, dict[str, Any]]:
         """OCR the original and, if enhancement ran, the enhanced frame; keep the more confident reading.
@@ -244,6 +248,9 @@ class FrameProcessor:
         with db_session() as db:
             dup = db.get(Frame, dup_id)
             dup_text = dup.text_content if dup is not None else ""
+            dup_conf = (
+                min((s.confidence or 0.0 for s in dup.ocr_spans), default=0.0) if dup is not None else 0.0
+            )
         if decision.metrics.text_score <= 0 and not dup_text:
             return None
         now = time.monotonic()
@@ -261,7 +268,14 @@ class FrameProcessor:
         if len(new_text) < 2:
             return None
         if dup_text and text_similarity(new_text, dup_text) >= 0.6:
+            # same text: keep it only if it is a clearly more confident reading of an uncertain one
+            # (WebRTC ramps up quality after connecting, so the first kept view is often the worst one)
+            new_conf = min((r.confidence or 0.0 for r in results), default=0.0)
+            if dup_conf < CLEARER_TEXT_BELOW and new_conf >= max(CLEARER_TEXT_BELOW, dup_conf + 0.1):
+                self.last_text_reason = "clearer_text"
+                return enh, results, model
             return None
+        self.last_text_reason = "new_text"
         return enh, results, model
 
     def process(self, task: FrameTask) -> dict[str, Any]:
@@ -302,7 +316,7 @@ class FrameProcessor:
                         if f is not None:
                             f.last_seen_at = task.captured_at
                 return {"status": "refreshed", "frame_id": dup_id}
-            reason = "new_text"
+            reason = self.last_text_reason
 
         t0 = time.perf_counter()
         frame = Frame(
