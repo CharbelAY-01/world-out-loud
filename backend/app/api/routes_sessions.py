@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import threading
 from datetime import UTC, datetime, timedelta
@@ -47,6 +48,16 @@ from app.state import AppState
 from app.workers.frame_processor import FrameTask
 
 router = APIRouter(prefix="/api/v1", tags=["sessions"])
+
+
+def close_rtc(st: AppState, session_id: str, reason: str) -> None:
+    """Hang up and close every WebRTC connection of a session (called from sync endpoints/threads)."""
+    loop = st.bus.loop
+    if loop is None or loop.is_closed():
+        return
+    fut = asyncio.run_coroutine_threadsafe(st.rtc.close_room(session_id, reason), loop)
+    with contextlib.suppress(Exception):
+        fut.result(timeout=10)
 
 
 def _session_out(db: Session, s: StreamSession) -> SessionOut:
@@ -136,6 +147,7 @@ def end_session(
 ) -> SessionOut:
     s = session_for(db, p, session_id)
     st.streams.stop(session_id, remove_files=True)
+    close_rtc(st, session_id, "session_ended")
     s.status = "ended"
     s.ended_at = datetime.now(UTC)
     db.add(AuditLog(actor=p.actor, action="session_ended", target=session_id))
@@ -154,6 +166,7 @@ def erase(
     """Erase My Session: stops streaming and deletes media, metadata, Q&A and vectors."""
     session_for(db, p, session_id)
     st.streams.stop(session_id, remove_files=True)
+    close_rtc(st, session_id, "session_erased")
     st.processor.forget_session(session_id)
     rep = erase_session(db, session_id, st.media, st.vectors, p.actor)
     st.bus.publish("session_erased", session_id=session_id, audience="admin", **rep.as_dict())
@@ -170,12 +183,19 @@ def stream_status(
 ) -> dict[str, Any]:
     s = session_for(db, p, session_id)
     info = st.streams.status(session_id)
+    info["rtc"] = st.rtc.status(session_id)
+    rtc_phone = info["rtc"].get("phone") or {}
+    if rtc_phone.get("video_live"):
+        info["live"] = True
+        info["transport"] = "webrtc"
+    elif info.get("live"):
+        info["transport"] = "hls-fallback"
     tok = media_token(st, f"session:{session_id}")
     info["session_status"] = s.status
     info["analysis"] = st.processor._stats(session_id).as_dict()
     info["analysis_stage"] = st.processor.stage
     info["analysis_queue"] = st.processor.queue_depth()
-    if info.get("live"):
+    if info.get("epoch") is not None:  # HLS fallback stream present
         info["playlist_url"] = f"/api/v1/stream/{session_id}/hls/{info['epoch']}/index.m3u8?st={tok}"
     return info
 
