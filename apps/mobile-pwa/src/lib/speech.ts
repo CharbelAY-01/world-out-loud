@@ -113,7 +113,7 @@ export interface Notice {
   receivedAt: number;
 }
 
-export type SpeakingKind = "answer" | "notice" | null;
+export type SpeakingKind = "answer" | "notice" | "status" | null;
 
 export class SpeechScheduler {
   speaking: SpeakingKind = null;
@@ -162,6 +162,33 @@ export class SpeechScheduler {
       onEnd: () => {
         cb.onEnd?.();
         if (id !== this.utteranceId) return; // a newer utterance replaced this one
+        this.speaking = null;
+        this.emit();
+        this.flush();
+      },
+    });
+    return true;
+  }
+
+  /**
+   * Speak a short app status ("Camera connected", "Your helper wants to talk").
+   * `critical` statuses interrupt anything (incoming call, call ended, connection lost) - the user can repeat
+   * an interrupted answer. Non-critical statuses are skipped while an answer plays or the user is recording
+   * (the on-screen / screen-reader text still shows them). Returns whether it is being spoken.
+   */
+  speakStatus(text: string, lang: Language, critical = false): boolean {
+    if (!this.synth) return false;
+    if (!critical && (this.speaking === "answer" || this.userBusy)) return false;
+    const id = ++this.utteranceId;
+    this.synth.cancel();
+    this.speaking = "status";
+    this.emit();
+    this.synth.speak(text, {
+      lang,
+      rate: this.rate,
+      voiceURI: this.voiceURI,
+      onEnd: () => {
+        if (id !== this.utteranceId) return;
         this.speaking = null;
         this.emit();
         this.flush();

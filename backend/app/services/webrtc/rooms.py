@@ -50,6 +50,7 @@ class Participant:
     role: Role
     session_id: str
     send: Send
+    close_ws: Callable[[int, str], Awaitable[None]] | None = None
     conn_id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
     pc: RTCPeerConnection | None = None
     out_audio: ForwardedAudioTrack | None = None
@@ -132,9 +133,15 @@ class RtcManager:
         return self.rooms[session_id]
 
     # ------------------------------------------------------------------ membership
-    async def join(self, session_id: str, role: Role, send: Send) -> Participant:
+    async def join(
+        self,
+        session_id: str,
+        role: Role,
+        send: Send,
+        close_ws: Callable[[int, str], Awaitable[None]] | None = None,
+    ) -> Participant:
         room = self.room(session_id)
-        p = Participant(role=role, session_id=session_id, send=send)
+        p = Participant(role=role, session_id=session_id, send=send, close_ws=close_ws)
         p.out_audio = ForwardedAudioTrack(label=f"to-{role}")
         if role == "phone":
             if room.phone is not None:  # a newer phone connection replaces the old one (reconnect)
@@ -194,6 +201,9 @@ class RtcManager:
         if notify:
             with contextlib.suppress(Exception):
                 await p.send({"type": "closed", "reason": notify})
+            if p.close_ws is not None:  # e.g. a newer phone connection replaced this one
+                with contextlib.suppress(Exception):
+                    await p.close_ws(4000, notify)
         for t in list(p.tasks):
             t.cancel()
         if p.pc is not None:

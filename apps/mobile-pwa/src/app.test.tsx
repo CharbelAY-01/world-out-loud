@@ -190,7 +190,7 @@ describe("ask and answer", () => {
     vi.stubGlobal("MediaRecorder", class {});
     const user = userEvent.setup();
     renderApp("/live", { synth: new FakeSynth() });
-    const ask = await screen.findByRole("button", { name: "Ask" });
+    const ask = await screen.findByRole("button", { name: "Ask AI" });
     expect(ask).toHaveAttribute("aria-pressed", "false");
     await user.click(ask);
     await waitFor(() => expect(screen.getByTestId("ask-phase")).toHaveTextContent(/microphone permission is blocked. you can type/i));
@@ -207,7 +207,7 @@ describe("network state", () => {
       window.dispatchEvent(new Event("offline"));
     });
     expect(await screen.findByText("You are offline")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /start session/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /start assistance/i })).toBeDisabled();
     act(() => {
       window.dispatchEvent(new Event("online"));
     });

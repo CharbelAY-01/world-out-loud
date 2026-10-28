@@ -4,6 +4,7 @@ import { History, House, Radio, Settings, ShieldCheck, WifiOff, ServerOff } from
 import { Button, cx } from "@wol/ui";
 import { useApp } from "../state/AppContext";
 import { useLive } from "../state/LiveContext";
+import { CallBar } from "./CallUi";
 
 export function Brand() {
   const { t } = useApp();
@@ -94,6 +95,7 @@ export function AppShell({ children, nav = true }: { children: ReactNode; nav?: 
             </span>
           )}
         </div>
+        <CallBar />
       </header>
       <NetworkBanner />
       <main id="main" tabIndex={-1} className={cx("flex-1 outline-none", nav && "pb-24 short:pb-16")}>

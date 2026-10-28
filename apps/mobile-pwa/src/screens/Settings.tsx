@@ -8,6 +8,7 @@ import { LOCALES, type UiLang } from "../i18n/strings";
 import type { TextScale } from "../state/storage";
 import { detectFeatures } from "../lib/media";
 import { useVoices, speechSupportFor } from "../lib/useVoices";
+import { webrtcSupported } from "../lib/rtcClient";
 
 export function SettingsScreen() {
   const { t, prefs, setPrefs, speech } = useApp();
@@ -21,7 +22,8 @@ export function SettingsScreen() {
   const caps: [string, boolean, string?][] = [
     ["HTTPS (secure context)", f.secureContext],
     ["Camera / microphone API", f.getUserMedia],
-    ["MediaRecorder", f.mediaRecorder, f.videoMime ?? undefined],
+    ["WebRTC (live video and calls)", webrtcSupported()],
+    ["MediaRecorder (questions; video fallback)", f.mediaRecorder, f.videoMime ?? undefined],
     ["Speech synthesis", f.speechSynthesis, f.speechSynthesis ? `${voices.length} voices` : undefined],
     ["Screen Wake Lock", f.wakeLock],
     ["Vibration", f.vibrate],
@@ -108,6 +110,7 @@ export function SettingsScreen() {
       <Section title={t("settings.behaviour")}>
         <Card className="divide-y divide-border px-5 py-1">
           <ToggleRow label={t("settings.speakAnswers")} hint={t("settings.speakAnswersHint")} pressed={prefs.speakAnswers} onChange={(v) => setPrefs({ speakAnswers: v })} onText={t("common.on")} offText={t("common.off")} />
+          <ToggleRow label={t("settings.speakStatus")} hint={t("settings.speakStatusHint")} pressed={prefs.speakStatus} onChange={(v) => setPrefs({ speakStatus: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("settings.autoSubmit")} hint={t("settings.autoSubmitHint")} pressed={prefs.autoSubmit} onChange={(v) => setPrefs({ autoSubmit: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("notice.toggle")} hint={t("notice.toggleHint")} pressed={prefs.proactive} onChange={(v) => setPrefs({ proactive: v })} onText={t("common.on")} offText={t("common.off")} />
           <ToggleRow label={t("settings.haptics")} pressed={prefs.haptics} onChange={(v) => setPrefs({ haptics: v })} onText={t("common.on")} offText={t("common.off")} disabled={!f.vibrate} />

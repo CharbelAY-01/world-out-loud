@@ -121,3 +121,26 @@ describe("answer replacement", () => {
     expect(synth.spoken).toEqual(["First answer.", "Second answer.", "Notice."]);
   });
 });
+
+describe("status speech (calls / connection)", () => {
+  it("critical statuses interrupt an answer; non-critical ones never do", () => {
+    const synth = new FakeSynth();
+    const s = new SpeechScheduler(synth);
+    s.speakAnswer("Long answer.", "en");
+    expect(s.speakStatus("Camera connected.", "en")).toBe(false);
+    expect(synth.spoken).toEqual(["Long answer."]);
+    expect(s.speakStatus("Your helper wants to talk. Accept or decline.", "en", true)).toBe(true);
+    expect(synth.spoken).toEqual(["Long answer.", "Your helper wants to talk. Accept or decline."]);
+    expect(s.speaking).toBe("status");
+  });
+  it("non-critical statuses are not spoken over the user's own recording", () => {
+    const synth = new FakeSynth();
+    const s = new SpeechScheduler(synth);
+    s.setUserBusy(true);
+    expect(s.speakStatus("Connection restored.", "en")).toBe(false);
+    expect(s.speakStatus("The call has ended.", "en", true)).toBe(true);
+  });
+  it("no synthesizer: returns false", () => {
+    expect(new SpeechScheduler(null).speakStatus("x", "en", true)).toBe(false);
+  });
+});

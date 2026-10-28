@@ -16,6 +16,10 @@ export interface Prefs {
   autoSubmit: boolean;
   speakAnswers: boolean; // off for screen-reader users who prefer their own voice
   haptics: boolean;
+  /** short app speech for status changes ("Camera connected"); screen readers get the text regardless */
+  speakStatus: boolean;
+  /** camera preview on the live screen (useful for a sighted helper; hidden from screen readers is not forced) */
+  showPreview: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -30,6 +34,8 @@ export const DEFAULT_PREFS: Prefs = {
   autoSubmit: true,
   speakAnswers: true,
   haptics: true,
+  speakStatus: true,
+  showPreview: true,
 };
 
 const K = {

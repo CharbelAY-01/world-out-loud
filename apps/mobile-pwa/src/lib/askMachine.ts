@@ -24,6 +24,8 @@ export type AskErrorKind =
   | "network"
   | "session-ended"
   | "empty-question"
+  | "busy"
+  | "ai-unavailable"
   | "server";
 
 export interface AskState {
@@ -132,5 +134,6 @@ export function askErrorFromStatus(status: number): AskErrorKind {
   if (status === 504) return "timeout";
   if (status === 422) return "empty-audio";
   if (status === 409) return "session-ended";
+  if (status === 429) return "busy";
   return "server";
 }

@@ -2,12 +2,15 @@ import { defineConfig, devices } from "@playwright/test";
 
 /**
  * E2E against a REAL backend (no mocks). Start the backend first, e.g. from the repo root:
- *   cd backend && WOL_DATA_DIR=../.dev-mobile WOL_ADMIN_PASSWORD=devpass HF_HUB_OFFLINE=1 \
- *     .venv/Scripts/python.exe -m uvicorn app.main:app --port 8012
- * Chromium's fake capture device provides a synthetic camera (this is NOT a real-phone test).
+ *   cd backend && WOL_DATA_DIR=../.dev-mobile2 WOL_ADMIN_PASSWORD=devpass WOL_OCR_BACKEND=none WOL_DETECTOR_BACKEND=none \
+ *     WOL_EMBEDDING_BACKEND=hashing WOL_ASR_BACKEND=none WOL_CORS_ORIGINS='["http://localhost:5196","https://localhost:5196"]' \
+ *     .venv/Scripts/python.exe -m uvicorn app.main:app --port 8032
+ * The Vite dev proxy rewrites the Host header, so the signaling origin check needs the dev origin listed in
+ * WOL_CORS_ORIGINS. Chromium's fake capture device provides a synthetic camera / microphone (this is NOT a
+ * real-phone test).
  */
-const backend = process.env.WOL_E2E_BACKEND ?? "http://127.0.0.1:8012";
-const port = Number(process.env.WOL_E2E_PORT ?? 5199);
+const backend = process.env.WOL_E2E_BACKEND ?? "http://127.0.0.1:8032";
+const port = Number(process.env.WOL_E2E_PORT ?? 5196);
 /** WOL_E2E_HTTPS=1 runs against the self-signed HTTPS dev server (same mode a real phone uses: https + wss). */
 const https = process.env.WOL_E2E_HTTPS === "1";
 const origin = `${https ? "https" : "http"}://localhost:${port}`;

@@ -3,6 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
 import { AppRoutes, Providers } from "./App";
 import type { Synth } from "./lib/speech";
+import type { SecureState } from "./screens/SecureContext";
 
 type Handler = (url: string, init: RequestInit) => { status?: number; body?: unknown } | undefined;
 
@@ -30,11 +31,12 @@ export function seedStorage(opts: { lang?: "en" | "fr"; consent?: boolean; token
   if (opts.sessionId) localStorage.setItem("wol.sessionId", opts.sessionId);
 }
 
-export function renderApp(path: string, opts: { synth?: Synth | null; pendingPair?: string | null } = {}) {
+export function renderApp(path: string, opts: { synth?: Synth | null; pendingPair?: string | null; secure?: SecureState } = {}) {
   return render(
     <MemoryRouter initialEntries={[path]}>
       <Providers synth={opts.synth === undefined ? null : opts.synth} healthIntervalMs={60000}>
-        <AppRoutes pendingPair={opts.pendingPair ?? null} />
+        {/* jsdom has no navigator.mediaDevices: screens are tested as in a secure context unless a test says otherwise */}
+        <AppRoutes pendingPair={opts.pendingPair ?? null} secure={opts.secure ?? "ok"} />
       </Providers>
     </MemoryRouter>,
   );

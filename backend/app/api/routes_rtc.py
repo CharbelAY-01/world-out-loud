@@ -84,7 +84,11 @@ async def rtc_signal(ws: WebSocket) -> None:
             await ws.send_text(json.dumps(msg))
 
     try:
-        participant: Participant = await st.rtc.join(sid, role, send)
+
+        async def close_ws(code: int, reason: str) -> None:
+            await ws.close(code=code, reason=reason)
+
+        participant: Participant = await st.rtc.join(sid, role, send, close_ws)
     except SignalError as exc:
         await ws.close(code=4429, reason=str(exc))
         return

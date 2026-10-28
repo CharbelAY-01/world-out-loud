@@ -388,3 +388,23 @@ def test_revoked_device_signaling_socket_is_closed(live_server: str):
             assert ei.value.rcvd.code == 4401
 
     asyncio.run(scenario())
+
+
+def test_reconnecting_phone_replaces_and_closes_old_socket(live_server: str):
+    ids = _setup(live_server)
+
+    async def scenario() -> None:
+        url = f"ws://{live_server}/api/v1/rtc/signal"
+        hello = json.dumps({"token": ids["device"], "session_id": ids["session"]})
+        async with websockets.connect(url) as old, websockets.connect(url) as new:
+            await old.send(hello)
+            assert json.loads(await old.recv())["type"] == "ready"
+            await new.send(hello)
+            seen = []
+            with pytest.raises(websockets.ConnectionClosed) as ei:
+                for _ in range(10):
+                    seen.append(json.loads(await asyncio.wait_for(old.recv(), 5))["type"])
+            assert "closed" in seen and ei.value.rcvd.code == 4000
+            assert json.loads(await new.recv())["type"] == "ready"
+
+    asyncio.run(scenario())

@@ -10,7 +10,9 @@ import { speechSupportFor, useVoices } from "./useVoices";
 
 export function useAsk(sessionId: string | null) {
   const { api, speech, prefs } = useApp();
-  const { onEvent } = useLive();
+  // setAiRecording: during a human call the call microphone is paused while the AI question is recorded,
+  // so the helper does not hear it and - more importantly - ASR only ever receives this intentional recording
+  const { onEvent, setAiRecording } = useLive();
   const [state, dispatch] = useReducer(askReducer, initialAsk);
   const recorder = useRef<QuestionRecorder | null>(null);
   const started = useRef<number>(-1);
@@ -60,7 +62,8 @@ export function useAsk(sessionId: string | null) {
       .catch((e: unknown) => {
         const st = e instanceof ApiError ? e.status : -1;
         let kind: AskErrorKind = askErrorFromStatus(st);
-        if (kind === "empty-audio" || kind === "asr-unavailable") kind = "server"; // those codes mean something else here
+        if (kind === "asr-unavailable") kind = "ai-unavailable"; // 503 from /questions: answer model unavailable
+        if (kind === "empty-audio") kind = "server"; // 422 means something else here
         dispatch({ type: "ERROR", kind, detail: e instanceof Error ? e.message : String(e), requestId: rid });
       });
   }, [state.phase, state.requestId, sessionId, api, prefs.lang, prefs.haptics, speech, speakAnswer]);
@@ -84,12 +87,14 @@ export function useAsk(sessionId: string | null) {
       blob = await rec.stop();
     } catch {
       speech.setUserBusy(false);
+      setAiRecording(false);
       dispatch({ type: "ERROR", kind: "mic-unavailable" });
       return;
     } finally {
       recorder.current = null;
     }
     speech.setUserBusy(false);
+    setAiRecording(false);
     try {
       const tr = await api.transcribe(blob, prefs.lang);
       dispatch({ type: "TRANSCRIBED", text: tr.text, asrMs: tr.asr_ms, model: tr.model, autoSubmit: prefs.autoSubmit });
@@ -97,13 +102,14 @@ export function useAsk(sessionId: string | null) {
       const st = e instanceof ApiError ? e.status : -1;
       dispatch({ type: "ERROR", kind: askErrorFromStatus(st), detail: e instanceof Error ? e.message : String(e) });
     }
-  }, [api, prefs.lang, prefs.autoSubmit, prefs.haptics, speech]);
+  }, [api, prefs.lang, prefs.autoSubmit, prefs.haptics, speech, setAiRecording]);
 
   const startListening = useCallback(async () => {
     if (!sessionId) return;
     speech.stop(); // the user wants to talk: silence any answer/notice
     dispatch({ type: "LISTEN" });
     speech.setUserBusy(true);
+    setAiRecording(true);
     const rec = new QuestionRecorder(15000, () => void stopListening());
     recorder.current = rec;
     try {
@@ -112,10 +118,11 @@ export function useAsk(sessionId: string | null) {
     } catch (e) {
       recorder.current = null;
       speech.setUserBusy(false);
+      setAiRecording(false);
       const kind = e instanceof RecorderError && e.kind === "denied" ? "mic-denied" : "mic-unavailable";
       dispatch({ type: "ERROR", kind });
     }
-  }, [sessionId, speech, prefs.haptics, stopListening]);
+  }, [sessionId, speech, prefs.haptics, stopListening, setAiRecording]);
 
   const toggleListening = useCallback(() => {
     speech.unlock();
@@ -133,8 +140,9 @@ export function useAsk(sessionId: string | null) {
     recorder.current?.cancel();
     recorder.current = null;
     speech.setUserBusy(false);
+    setAiRecording(false);
     dispatch({ type: "CANCEL" });
-  }, [speech]);
+  }, [speech, setAiRecording]);
 
   const replay = useCallback(() => {
     const a = stateRef.current.answer;
@@ -149,10 +157,11 @@ export function useAsk(sessionId: string | null) {
   // release the microphone if the screen unmounts mid-recording
   useEffect(
     () => () => {
+      if (recorder.current) setAiRecording(false);
       recorder.current?.cancel();
       speech.setUserBusy(false);
     },
-    [speech],
+    [speech, setAiRecording],
   );
 
   const support = state.answer ? speechSupportFor(speech.available, voices, state.answer.language) : speechSupportFor(speech.available, voices, prefs.lang);

@@ -13,6 +13,7 @@ import { HistoryScreen } from "./screens/History";
 import { SettingsScreen } from "./screens/Settings";
 import { PrivacyScreen } from "./screens/Privacy";
 import { EndedScreen } from "./screens/Ended";
+import { SecureContextScreen, detectSecureState, type SecureState } from "./screens/SecureContext";
 
 /** Onboarding gate: language -> consent -> pairing. Nothing (camera, mic, session) starts before consent. */
 function Gate({ children, need }: { children: ReactNode; need: ("lang" | "consent" | "token")[] }) {
@@ -26,8 +27,17 @@ function Gate({ children, need }: { children: ReactNode; need: ("lang" | "consen
 
 const FULL: ("lang" | "consent" | "token")[] = ["lang", "consent", "token"];
 
-export function AppRoutes({ pendingPair }: { pendingPair: string | null }) {
+export function AppRoutes({ pendingPair, secure }: { pendingPair: string | null; secure?: SecureState }) {
   const { token } = useApp();
+  // camera / microphone / WebRTC need a secure context: explain it instead of failing later
+  const [secureState] = useState<SecureState>(() => secure ?? detectSecureState());
+  if (secureState !== "ok") {
+    return (
+      <AppShell nav={false}>
+        <SecureContextScreen state={secureState} />
+      </AppShell>
+    );
+  }
   return (
     <Routes>
       <Route path="/welcome" element={<AppShell nav={false}><LanguageScreen /></AppShell>} />

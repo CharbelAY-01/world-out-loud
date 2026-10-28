@@ -1,9 +1,10 @@
 import { useState, type FormEvent, type ReactNode, startTransition } from "react";
 import { useNavigate } from "react-router-dom";
-import { Camera, EyeOff, Clock, ShieldAlert, Users, Check } from "lucide-react";
+import { Camera, EyeOff, Clock, ShieldAlert, Users, Check, Mic, CircleStop } from "lucide-react";
 import { ApiError } from "@wol/shared-types";
 import { Alert, Button, Card, cx } from "@wol/ui";
 import { Screen } from "../components/Screen";
+import { HearInstructions } from "../components/HearInstructions";
 import { useApp } from "../state/AppContext";
 import { clearPendingPair } from "../state/storage";
 import { LOCALES, type UiLang } from "../i18n/strings";
@@ -15,6 +16,9 @@ export function LanguageScreen() {
   const choose = (lang: UiLang) => setPrefs({ lang });
   return (
     <Screen title={t("lang.title")} intro={t("lang.intro")}>
+      <div className="mb-5">
+        <HearInstructions text={t("lang.instructions")} />
+      </div>
       <fieldset>
         <legend className="wol-sr-only">{t("lang.label")}</legend>
         <div className="grid gap-3">
@@ -88,6 +92,9 @@ export function ConsentScreen() {
   };
   return (
     <Screen title={t("consent.title")}>
+      <div className="mb-4">
+        <HearInstructions text={t("consent.instructions")} />
+      </div>
       <ul className="space-y-3">
         <Point icon={<ShieldAlert size={22} />} title={t("consent.helperTitle")} tone="warn">
           <p>{t("consent.helper")}</p>
@@ -97,6 +104,9 @@ export function ConsentScreen() {
           <p>{t("consent.record2")}</p>
           <p>{t("consent.record3")}</p>
         </Point>
+        <Point icon={<Mic size={22} />} title={t("consent.micTitle")}>
+          <p>{t("consent.mic")}</p>
+        </Point>
         <Point icon={<Clock size={22} />} title={t("consent.retentionTitle")}>
           <p>{t("consent.retention")}</p>
         </Point>
@@ -105,6 +115,9 @@ export function ConsentScreen() {
         </Point>
         <Point icon={<Users size={22} />} title={t("consent.peopleTitle")}>
           <p>{t("consent.people")}</p>
+        </Point>
+        <Point icon={<CircleStop size={22} />} title={t("consent.stopTitle")}>
+          <p>{t("consent.stop")}</p>
         </Point>
       </ul>
       <form onSubmit={submit} className="mt-6" noValidate>
