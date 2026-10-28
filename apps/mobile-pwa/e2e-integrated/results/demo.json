@@ -1,0 +1,11 @@
+{
+  "phone_live_ms": 909,
+  "first_text_frame_ms": 2956,
+  "frames_sampled": 4,
+  "dashboard_fps_measured": 14,
+  "call_audio_both_ways": true,
+  "answer": "The sign says: “EXIT”.",
+  "transcript": "What does the sign say? What does the sign say?",
+  "asr_ms": 1316.7,
+  "total_ms": 12794
+}
