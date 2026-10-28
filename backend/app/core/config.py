@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     rtc_ring_timeout_s: float = 30.0
     operator_name: str = "your helper"  # spoken to the phone user, e.g. "your helper wants to talk"
     rtc_max_message_bytes: int = 70_000
+    rtc_reauth_s: float = 10.0  # re-check the token of open signaling sockets (revocation takes effect)
 
     # --- proactive bonus ---
     proactive_cooldown_s: float = 45.0
