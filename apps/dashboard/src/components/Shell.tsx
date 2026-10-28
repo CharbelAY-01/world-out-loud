@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   MessagesSquare,
+  PhoneIncoming,
   Radio,
   Search,
   Settings,
@@ -18,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useEvents } from "../lib/events";
 import { useHealth, useModels, useOnline } from "../lib/hooks";
@@ -130,6 +131,27 @@ export function ConnectivityBanner() {
   return null;
 }
 
+/** App-wide notice when a phone user asks to speak to a helper and this tab is not showing that session's call panel. */
+export function IncomingCallBanner() {
+  const { calls } = useEvents();
+  const loc = useLocation();
+  const here = loc.pathname.startsWith("/live") ? new URLSearchParams(loc.search).get("session") : undefined;
+  const ringing = Object.values(calls).filter((c) => c.state === "ringing" && c.initiator === "phone" && c.session_id !== here);
+  if (!ringing.length) return null;
+  const c = ringing[0]!;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-3 border-b-2 border-accent bg-info-bg px-6 py-2.5 text-sm text-text">
+      <PhoneIncoming aria-hidden="true" className="h-4 w-4 motion-safe:animate-pulse" />
+      <span className="flex-1">
+        <strong className="font-semibold">A user asks to speak to you.</strong> Open the session&apos;s live view to accept or decline.
+      </span>
+      <Link to={`/live?session=${c.session_id}`} className="font-semibold text-accent-text underline">
+        Open call
+      </Link>
+    </div>
+  );
+}
+
 export function Shell() {
   const { logout } = useAuth();
   const loc = useLocation();
@@ -210,6 +232,7 @@ export function Shell() {
           </div>
         </header>
         <ConnectivityBanner />
+        <IncomingCallBanner />
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-6 focus:outline-none focus-visible:shadow-none md:px-8 md:py-8">
           <Outlet />
         </main>

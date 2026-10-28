@@ -4,6 +4,7 @@ import { Alert, Badge, EmptyState, Skeleton } from "@wol/ui";
 import { ArrowRight, Images, MessagesSquare, Radio, Smartphone } from "lucide-react";
 import { Link } from "react-router-dom";
 import { FrameCard } from "../components/FrameCard";
+import { RtcBadges } from "../components/RtcBadges";
 import { useOpenFrame } from "../components/FrameDrawer";
 import { ErrorState, ModeBadge, PageHeader, Panel, SessionStatusBadge, SkeletonRows, Stat } from "../components/ui";
 import { api } from "../lib/api";
@@ -134,7 +135,7 @@ export function OverviewPage() {
         <Panel
           className="xl:col-span-2"
           title="Live sessions"
-          description="Sessions with a phone currently streaming"
+          description="Sessions with a phone currently streaming, their live transport and any voice call"
           actions={
             <Link to="/live" className="text-sm font-medium text-accent-text hover:underline">
               Open live view
@@ -159,8 +160,9 @@ export function OverviewPage() {
                       Started {fmtTime(s.started_at)} · {s.language.toUpperCase()} · {s.frame_count} frames · {s.question_count} questions
                     </p>
                   </div>
-                  <div className="flex items-center gap-3">
+                  <div className="flex flex-wrap items-center gap-2">
                     <SessionStatusBadge status={s.status} />
+                    <RtcBadges session={s} />
                     <Link to={`/live?session=${s.id}`} className="text-sm font-semibold text-accent-text hover:underline">
                       Watch
                     </Link>

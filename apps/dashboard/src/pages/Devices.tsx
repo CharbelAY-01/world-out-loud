@@ -5,6 +5,7 @@ import { KeyRound, Pencil, Smartphone, Square, Trash2 } from "lucide-react";
 import QRCode from "qrcode";
 import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
+import { RtcBadges } from "../components/RtcBadges";
 import { ScrollX, Btn, ConfirmDialog, ErrorState, Field, Modal, PageHeader, Panel, SessionStatusBadge, SkeletonRows } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import { fmtAgo, fmtDateTime } from "../lib/format";
@@ -279,7 +280,10 @@ export function SessionsTable() {
                     </p>
                   </td>
                   <td>
-                    <SessionStatusBadge status={s.status} />
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SessionStatusBadge status={s.status} />
+                      <RtcBadges session={s} />
+                    </div>
                   </td>
                   <td>
                     <select

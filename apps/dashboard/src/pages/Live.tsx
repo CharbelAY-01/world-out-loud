@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { SessionOut, StreamStatus } from "@wol/shared-types";
+import type { SessionOut } from "@wol/shared-types";
 import { Alert, Badge, EmptyState, LiveRegion, Skeleton } from "@wol/ui";
 import { BellRing, Radio, VideoOff } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
@@ -7,11 +7,13 @@ import { useSearchParams } from "react-router-dom";
 import { FrameCard } from "../components/FrameCard";
 import { useOpenFrame } from "../components/FrameDrawer";
 import { HlsPlayer, type PlayerStats } from "../components/HlsPlayer";
+import { CallPanel, CONN_UI, ConnBadge, RtcVideo } from "../components/WebRtcLive";
 import { ErrorState, KeyValues, PageHeader, Panel, Stat } from "../components/ui";
 import { api } from "../lib/api";
 import { useEvents } from "../lib/events";
 import { fmtDuration, fmtMs, fmtNum, fmtTime, humanize } from "../lib/format";
 import { useDocumentTitle, useSessions } from "../lib/hooks";
+import { useOperatorRtc, type StreamStatusRtc } from "../lib/useRtc";
 
 const pipelineLabel = (k: string) => (k.endsWith("_ms") ? `${humanize(k.slice(0, -3))} (ms)` : k.endsWith("_s") ? `${humanize(k.slice(0, -2))} (s)` : humanize(k));
 const sessionName = (s: SessionOut) => s.label || `Session ${s.id.slice(0, 6)} · ${fmtTime(s.started_at)}`;
@@ -20,7 +22,7 @@ function pickDefault(sessions: SessionOut[]): string | null {
   return (sessions.find((s) => s.status === "live") ?? sessions.find((s) => !s.is_demo) ?? sessions[0])?.id ?? null;
 }
 
-function streamState(st: StreamStatus | undefined): { label: string; tone: "success" | "warning" | "neutral" | "info"; pulse?: boolean } {
+function streamState(st: StreamStatusRtc | undefined): { label: string; tone: "success" | "warning" | "neutral" | "info"; pulse?: boolean } {
   if (!st) return { label: "Checking…", tone: "neutral" };
   if (st.live && st.playlist_ready) return { label: "Live", tone: "success", pulse: true };
   if (st.live) return { label: "Connected · preparing video", tone: "info", pulse: true };
@@ -41,7 +43,7 @@ export function LivePage() {
 
   const status = useQuery({
     queryKey: ["stream", sid],
-    queryFn: () => api.streamStatus(sid!),
+    queryFn: async () => (await api.streamStatus(sid!)) as StreamStatusRtc,
     enabled: !!sid,
     refetchInterval: 2000,
   });
@@ -68,8 +70,14 @@ export function LivePage() {
     if (fresh.live && fresh.playlist_url) setSrc({ key: `${sid}:${fresh.epoch}`, url: `${fresh.playlist_url}&r=${Date.now()}` });
   };
 
+  // WebRTC is the live transport; HLS is used only when the server reports this session as "hls-fallback".
+  const rtcEnabled = !!session && !session.is_demo && session.status !== "ended" && !!st && st.transport !== "hls-fallback";
+  const { client, snap } = useOperatorRtc(sid, rtcEnabled);
+  const rtcMode = rtcEnabled && !!client && !!snap;
+
   const [player, setPlayer] = useState<PlayerStats | null>(null);
-  const state = streamState(st);
+  const hlsState = streamState(st);
+  const state = rtcMode ? { label: CONN_UI[snap.conn].label } : hlsState;
   const [announce, setAnnounce] = useState("");
   const prevLabel = useRef(state.label);
   useEffect(() => {
@@ -95,7 +103,7 @@ export function LivePage() {
     <>
       <PageHeader
         title="Live"
-        description="The phone camera stream as received by this server (HLS), with what the analysis pipeline is doing with it."
+        description="The phone camera as received by this server over WebRTC (HLS only as a fallback), a voice call with the user, and what the analysis pipeline is doing."
         actions={
           <div className="flex items-center gap-2">
             <label htmlFor={selectId} className="text-sm text-muted">
@@ -136,75 +144,80 @@ export function LivePage() {
           Pair a phone under Devices & Sessions and start a session in the mobile app. The live video will appear here.
         </EmptyState>
       ) : (
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
-          <div className="min-w-0 space-y-6">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_360px] xl:grid-rows-[auto_1fr]">
+          {/* Order on narrow screens: video, call + processing, recent frames. On xl: two columns. */}
+          <div className="min-w-0 xl:col-start-1 xl:row-start-1">
             <Panel
               title={session ? sessionName(session) : "Stream"}
               description={session ? `${session.language.toUpperCase()} · proactive notices ${session.proactive_enabled ? "on" : "off"}${session.is_demo ? " · demo session (seeded, never live)" : ""}` : undefined}
-              actions={<Badge tone={state.tone} dot pulse={state.pulse}>{state.label}</Badge>}
-              bodyClassName="p-0"
+              actions={
+                rtcMode ? (
+                  <ConnBadge conn={snap.conn} />
+                ) : (
+                  <Badge tone={hlsState.tone} dot pulse={hlsState.pulse}>
+                    {hlsState.label}
+                  </Badge>
+                )
+              }
+              bodyClassName={rtcMode ? "p-4" : "p-0"}
             >
-              {src ? (
-                <div className="p-4">
-                  <HlsPlayer key={src.key} src={src.url} label={`Live camera stream from ${session ? sessionName(session) : "the phone"}`} onStats={setPlayer} onFatal={() => void refreshToken()} />
-                </div>
+              {rtcMode ? (
+                <RtcVideo client={client} snap={snap} status={st} label={`Live camera video from ${session ? sessionName(session) : "the phone"}`} />
               ) : (
-                <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-surface-2 p-6 text-center">
-                  <VideoOff aria-hidden="true" className="h-8 w-8 text-muted" />
-                  <p className="font-medium">{st?.live ? "Waiting for the first video segment…" : "No live video for this session"}</p>
-                  <p className="max-w-md text-sm text-muted">
-                    {st?.live
-                      ? "The phone is connected; the server is packaging the first HLS segment (usually a few seconds)."
-                      : st?.session_status === "ended"
-                        ? "This session has ended. Its remembered frames remain available in the timeline until they expire."
-                        : "Start streaming from the mobile app. This page updates automatically."}
-                  </p>
-                </div>
-              )}
-              <dl className="grid grid-cols-2 gap-5 border-t border-border px-5 py-4 md:grid-cols-4">
-                <Stat
-                  label="Player delay (measured)"
-                  value={player?.measuredDelayMs != null ? fmtMs(player.measuredDelayMs) : "—"}
-                  hint={player?.measuredDelayMs != null ? "now − timestamp of frame on screen" : src ? "waiting for segment timestamps" : "not playing"}
-                />
-                <Stat label="Ingest lag (server-reported)" value={st?.ingest_lag_ms != null ? fmtMs(st.ingest_lag_ms) : "—"} hint="phone capture → server, clock-corrected" />
-                <Stat label="Connected for" value={st?.connected_for_s != null ? fmtDuration(st.connected_for_s) : "—"} hint={st?.heartbeat_age_s != null ? `heartbeat ${fmtNum(st.heartbeat_age_s)} s ago` : undefined} />
-                <Stat
-                  label="Player"
-                  value={player ? humanize(player.state) : "—"}
-                  tone={player?.state === "error" ? "danger" : player?.state === "stalled" ? "warning" : undefined}
-                  hint={player ? `${player.engine}${player.liveEdgeLatencyS != null ? ` · ${fmtNum(player.liveEdgeLatencyS)} s behind live edge` : ""}` : undefined}
-                />
-              </dl>
-              {player?.error && (
-                <div className="px-5 pb-4">
-                  <Alert tone="warning" title="Playback problem">
-                    {player.error}.{player.error.startsWith("This browser") ? "" : " Requesting a fresh stream link automatically."}
-                  </Alert>
-                </div>
-              )}
-            </Panel>
-
-            <Panel title="Recently remembered" description="Frames this session kept after selection (sharp, new or with text)">
-              {recent.isPending ? (
-                <Skeleton className="h-28 w-full" />
-              ) : recent.isError ? (
-                <ErrorState error={recent.error} onRetry={() => void recent.refetch()} />
-              ) : recent.data.items.length === 0 ? (
-                <p className="text-sm text-muted">No frames kept for this session yet.</p>
-              ) : (
-                <ul className="flex snap-x gap-3 overflow-x-auto pb-2" aria-label="Recent frames, newest first">
-                  {recent.data.items.map((f) => (
-                    <li key={f.id} className="w-44 shrink-0 snap-start">
-                      <FrameCard frame={f} compact />
-                    </li>
-                  ))}
-                </ul>
+                <>
+                {src ? (
+                  <div className="p-4">
+                    <HlsPlayer key={src.key} src={src.url} label={`Live camera stream from ${session ? sessionName(session) : "the phone"}`} onStats={setPlayer} onFatal={() => void refreshToken()} />
+                  </div>
+                ) : (
+                  <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-surface-2 p-6 text-center">
+                    <VideoOff aria-hidden="true" className="h-8 w-8 text-muted" />
+                    <p className="font-medium">{st?.live ? "Waiting for the first video segment…" : "No live video for this session"}</p>
+                    <p className="max-w-md text-sm text-muted">
+                      {st?.live
+                        ? "The phone is connected; the server is packaging the first HLS segment (usually a few seconds)."
+                        : st?.session_status === "ended"
+                          ? "This session has ended. Its remembered frames remain available in the timeline until they expire."
+                          : "Start streaming from the mobile app. This page updates automatically."}
+                    </p>
+                  </div>
+                )}
+                <dl className="grid grid-cols-2 gap-5 border-t border-border px-5 py-4 md:grid-cols-4">
+                  <Stat
+                    label="Player delay (measured)"
+                    value={player?.measuredDelayMs != null ? fmtMs(player.measuredDelayMs) : "—"}
+                    hint={player?.measuredDelayMs != null ? "now − timestamp of frame on screen" : src ? "waiting for segment timestamps" : "not playing"}
+                  />
+                  <Stat label="Ingest lag (server-reported)" value={st?.ingest_lag_ms != null ? fmtMs(st.ingest_lag_ms) : "—"} hint="phone capture → server, clock-corrected" />
+                  <Stat label="Connected for" value={st?.connected_for_s != null ? fmtDuration(st.connected_for_s) : "—"} hint={st?.heartbeat_age_s != null ? `heartbeat ${fmtNum(st.heartbeat_age_s)} s ago` : undefined} />
+                  <Stat
+                    label="Player"
+                    value={player ? humanize(player.state) : "—"}
+                    tone={player?.state === "error" ? "danger" : player?.state === "stalled" ? "warning" : undefined}
+                    hint={player ? `${player.engine}${player.liveEdgeLatencyS != null ? ` · ${fmtNum(player.liveEdgeLatencyS)} s behind live edge` : ""}` : undefined}
+                  />
+                </dl>
+                {player?.error && (
+                  <div className="px-5 pb-4">
+                    <Alert tone="warning" title="Playback problem">
+                      {player.error}.{player.error.startsWith("This browser") ? "" : " Requesting a fresh stream link automatically."}
+                    </Alert>
+                  </div>
+                )}
+                </>
               )}
             </Panel>
           </div>
 
-          <div className="space-y-6">
+          <div className="space-y-6 xl:col-start-2 xl:row-start-1 xl:row-span-2">
+            {rtcMode && (
+              <Panel
+                title="Voice call with the user"
+                description="Two-way human audio over WebRTC, relayed only while a call is accepted"
+              >
+                <CallPanel client={client} snap={snap} />
+              </Panel>
+            )}
             <Panel title="Processing" description="Frame analysis pipeline (shared by all sessions)">
               {status.isError ? (
                 <ErrorState error={status.error} onRetry={() => void status.refetch()} />
@@ -300,6 +313,25 @@ export function LivePage() {
                     </li>
                   ))}
                 </ol>
+              )}
+            </Panel>
+          </div>
+          <div className="min-w-0 self-start xl:col-start-1 xl:row-start-2">
+            <Panel title="Recently remembered" description="Frames this session kept after selection (sharp, new or with text)">
+              {recent.isPending ? (
+                <Skeleton className="h-28 w-full" />
+              ) : recent.isError ? (
+                <ErrorState error={recent.error} onRetry={() => void recent.refetch()} />
+              ) : recent.data.items.length === 0 ? (
+                <p className="text-sm text-muted">No frames kept for this session yet.</p>
+              ) : (
+                <ul className="flex snap-x gap-3 overflow-x-auto pb-2" aria-label="Recent frames, newest first">
+                  {recent.data.items.map((f) => (
+                    <li key={f.id} className="w-44 shrink-0 snap-start">
+                      <FrameCard frame={f} compact />
+                    </li>
+                  ))}
+                </ul>
               )}
             </Panel>
           </div>

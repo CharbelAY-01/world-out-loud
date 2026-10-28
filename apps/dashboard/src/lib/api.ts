@@ -37,8 +37,11 @@ export function setUnauthorizedHandler(fn: Handler | null) {
   unauthorizedHandler = fn;
 }
 
+/** Current admin bearer token (sessionStorage, or the in-memory fallback). */
+export const currentToken = (): string | null => tokenStore.get() ?? memoryToken;
+
 export const api = createApiClient({
-  getToken: () => tokenStore.get() ?? memoryToken,
+  getToken: currentToken,
   onUnauthorized: () => unauthorizedHandler?.(),
   timeoutMs: 20000,
 });

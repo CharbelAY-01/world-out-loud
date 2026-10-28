@@ -1,5 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, type TestInfo } from "@playwright/test";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -16,9 +18,23 @@ let cachedToken: string | null = null;
  */
 export async function adminToken(): Promise<string> {
   if (cachedToken) return cachedToken;
+  // Also cached on disk per backend, so a worker restart after a failed test does not burn another login.
+  const cacheFile = path.join(os.tmpdir(), `wol-e2e-admin-${BACKEND.replace(/[^a-z0-9]+/gi, "_")}.json`);
+  try {
+    const t = (JSON.parse(fs.readFileSync(cacheFile, "utf-8")) as { token: string }).token;
+    const ok = await fetch(`${BACKEND}/api/v1/models`, { headers: { Authorization: `Bearer ${t}` } });
+    if (ok.ok) return (cachedToken = t);
+  } catch {
+    /* no cached token yet */
+  }
   const r = await fetch(`${BACKEND}/api/v1/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
   if (!r.ok) throw new Error(`admin login failed: HTTP ${r.status}`);
   cachedToken = ((await r.json()) as { token: string }).token;
+  try {
+    fs.writeFileSync(cacheFile, JSON.stringify({ token: cachedToken }), "utf-8");
+  } catch {
+    /* cache is optional */
+  }
   return cachedToken;
 }
 

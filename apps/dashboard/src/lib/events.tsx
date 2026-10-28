@@ -6,6 +6,17 @@ import { tokenStore } from "./api";
 export type EventsState = "connecting" | "open" | "closed";
 export type NoticeEvent = Extract<LiveEvent, { type: "proactive_notice" }>;
 export type ActivityEvent = Exclude<LiveEvent, { type: "hello" } | { type: "pong" }>;
+/** Human-call state per session (event `call_state`, published by the WebRTC room; not yet in shared-types). */
+export interface CallEvent {
+  type: "call_state";
+  ts: string;
+  session_id: string;
+  state: "idle" | "ringing" | "active";
+  initiator: "phone" | "operator" | null;
+  duration_s: number | null;
+  last_end_reason: string | null;
+}
+type StreamStatusEvent = Extract<LiveEvent, { type: "stream_status" }> & { transport?: string };
 
 interface EventsValue {
   state: EventsState;
@@ -18,6 +29,10 @@ interface EventsValue {
   /** Frames stored since the given timeline view was loaded (timeline shows a refresh prompt instead of jumping). */
   newFrames: number;
   resetNewFrames: () => void;
+  /** Latest human-call state per session, received while this tab was open. */
+  calls: Record<string, CallEvent>;
+  /** Latest live transport per session from `stream_status` events ("webrtc" | "hls" ...), null when not live. */
+  transports: Record<string, string | null>;
 }
 
 const Ctx = createContext<EventsValue | null>(null);
@@ -37,6 +52,8 @@ function keysFor(e: LiveEvent): QueryKey[] {
       return [["questions"], ["metrics"], ["sessions"]];
     case "session_updated":
       return [["sessions"]];
+    case "call_state" as string:
+      return [["stream", (e as { session_id: string }).session_id]];
     case "session_erased":
     case "retention_purge":
       return [["frames"], ["sessions"], ["questions"], ["metrics"], ["diagnostics"], ["retention"], ["search"]];
@@ -52,6 +69,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [stages, setStages] = useState<EventsValue["stages"]>({});
   const [newFrames, setNewFrames] = useState(0);
+  const [calls, setCalls] = useState<Record<string, CallEvent>>({});
+  const [transports, setTransports] = useState<Record<string, string | null>>({});
   const pending = useRef(new Map<string, QueryKey>());
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -79,6 +98,14 @@ export function EventsProvider({ children }: { children: ReactNode }) {
         }
         if (e.type === "pong") return;
         schedule(keysFor(e));
+        if ((e.type as string) === "call_state") {
+          const c = e as unknown as CallEvent;
+          setCalls((m) => ({ ...m, [c.session_id]: c }));
+        }
+        if (e.type === "stream_status") {
+          const ss = e as StreamStatusEvent;
+          setTransports((m) => ({ ...m, [ss.session_id]: ss.live ? (ss.transport ?? "hls") : null }));
+        }
         setActivity((a) => [e, ...a].slice(0, MAX));
         if (e.type === "frame_stored") setNewFrames((n) => n + 1);
         if (e.type === "proactive_notice") setNotices((n) => [e, ...n].slice(0, MAX));
@@ -101,8 +128,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const value = useMemo<EventsValue>(
-    () => ({ state, notices, activity, stages, newFrames, resetNewFrames: () => setNewFrames(0) }),
-    [state, notices, activity, stages, newFrames],
+    () => ({ state, notices, activity, stages, newFrames, resetNewFrames: () => setNewFrames(0), calls, transports }),
+    [state, notices, activity, stages, newFrames, calls, transports],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
