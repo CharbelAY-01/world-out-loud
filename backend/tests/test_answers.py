@@ -267,3 +267,18 @@ def test_where_did_i_see_text_object_found_via_sign_text(api: Api):
     _walk(api, dev, sid, ["toilettes", "blank_wall"])
     a = api.ask(dev, sid, "Où ai-je vu les toilettes ?", "fr")
     assert not a["abstained"] and "TOILETTES" in a["text"] and a["text"].startswith("J'ai vu un panneau")
+
+
+def test_clearer_reading_of_same_sign_replaces_uncertain_answer(api: Api):
+    """Regression (BUG-028): over WebRTC the first kept view had OCR confidence 0.50; later, clearer readings
+    of the same sign were only 'refreshed', so the answer stayed "I'm not sure"."""
+    _, dev = api.pair()
+    sid = api.session(dev)
+    api.fakes["ocr"].override = [("SORTIE DE SECOURS", 0.50)]
+    api.upload(dev, sid, scene_image("sortie_secours"))
+    first = api.ask(dev, sid, "Qu'est-ce qui est écrit sur ce panneau ?", "fr")
+    assert first["abstained"]
+    res = api.upload(dev, sid, scene_image("sortie_secours", seed=3))  # same view, now read at 0.95
+    assert res["status"] == "kept" and res["reason"] == "clearer_text"
+    again = api.ask(dev, sid, "Qu'est-ce qui est écrit sur ce panneau ?", "fr")
+    assert not again["abstained"] and "SORTIE DE SECOURS" in again["text"]
