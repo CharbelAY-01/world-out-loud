@@ -200,8 +200,27 @@ export interface DeletionOut {
   queries: number;
   sessions: number;
 }
+export interface RtcStatus {
+  transport: "webrtc";
+  phone: { connected: boolean; connection: string | null; video_live: boolean; mic_muted: boolean | null } | null;
+  operators: number;
+  call: CallSnapshot | null;
+  video_frames_in?: number;
+  frames_sampled?: number;
+  startup_s?: number | null;
+  viewer_video?: { forwarded: number; placeholder: number; dropped: number }[];
+}
+export interface CallSnapshot {
+  state: "idle" | "ringing" | "active";
+  initiator: "phone" | "operator" | null;
+  holder: string | null;
+  duration_s: number | null;
+  last_end_reason: string | null;
+}
 export interface StreamStatus {
   live: boolean;
+  transport?: "webrtc" | "hls-fallback";
+  rtc?: RtcStatus;
   session_status: SessionStatus;
   epoch?: number;
   mime?: string;
@@ -260,7 +279,8 @@ export interface MetricsOut {
 export type LiveEvent =
   | { type: "hello"; role: string }
   | { type: "pong"; t: number; server_ms: number }
-  | { type: "stream_status"; ts: string; session_id: string; live: boolean; status: string; epoch?: number; reason?: string }
+  | { type: "stream_status"; ts: string; session_id: string; live: boolean; status: string; epoch?: number; reason?: string; transport?: "webrtc" | "hls" }
+  | ({ type: "call_state"; ts: string; session_id: string } & CallSnapshot)
   | {
       type: "frame_stored";
       ts: string;
