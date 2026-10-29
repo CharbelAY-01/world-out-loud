@@ -27,6 +27,7 @@ interface SimStatus {
   call_states: string[];
   heard_peak_during_call: number;
   heard_peak_outside_call: number;
+  heard_peak_hangup_tail?: number;
 }
 
 async function startSim(opts: {
@@ -281,9 +282,13 @@ test("WebRTC live video + two-way call with a synthetic aiortc phone", async ({ 
     expect(await video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(c3 + 0.8);
     const fin = readSim(sim.statusFile);
     expect(fin.call_states.at(-1)).toBe("idle");
-    // Before the call the phone heard exact silence (asserted above). After hang-up a few in-flight packets /
-    // Opus decoder tail can arrive after the phone saw "idle": allow only an inaudible residue (< -50 dBFS).
-    console.log(`[webrtc] after hang-up: sim heard_peak_outside_call ${fin.heard_peak_outside_call}`);
+    // Before the call the phone heard exact silence (asserted above). The server stops forwarding and clears its
+    // queue at hang-up, but audio already in flight / in the receiver's jitter buffer can still be decoded for a
+    // few hundred ms after the phone saw "idle" (the real phone app also mutes the helper's audio locally then).
+    // Measured separately as heard_peak_hangup_tail; outside that 0.5 s window only an inaudible residue is allowed.
+    console.log(
+      `[webrtc] after hang-up: tail peak ${fin.heard_peak_hangup_tail}, later peak ${fin.heard_peak_outside_call}`,
+    );
     expect(fin.heard_peak_outside_call).toBeLessThan(100);
   } finally {
     sim.proc.kill();
