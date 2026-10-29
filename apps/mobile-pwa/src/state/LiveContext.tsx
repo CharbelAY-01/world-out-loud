@@ -204,6 +204,13 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     if (el.srcObject !== remoteStream) el.srcObject = remoteStream;
     if (remoteStream) void playRemote();
   }, [remoteStream, playRemote]);
+  // the server forwards the helper's voice only during an active call; also mute locally outside a call so
+  // packets still in flight / in the jitter buffer after a hang-up are never heard
+  const callPhase = rtc?.call?.state ?? "idle";
+  useEffect(() => {
+    const el = audioRef.current;
+    if (el) el.muted = callPhase !== "active";
+  }, [callPhase]);
   // duck the helper's voice while the app speaks (answers / statuses / notices). iOS ignores element volume.
   useEffect(
     () =>

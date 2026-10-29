@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
+# after a hang-up, audio already in flight / in the receiver jitter buffer (aiortc audio <= ~0.3 s)
+TAIL_S = 0.5
 sys.path.insert(0, str(ROOT / "datasets" / "synthetic_fixtures"))
 
 import av  # noqa: E402
@@ -92,7 +94,8 @@ async def run(a: argparse.Namespace) -> None:
         "device_token_prefix": dev[:4],
         "call_states": [],
         "heard_peak_during_call": 0,
-        "heard_peak_outside_call": 0,
+        "heard_peak_outside_call": 0,  # before any call, or more than TAIL_S after a call ended
+        "heard_peak_hangup_tail": 0,  # first TAIL_S after a call ended: packets already in flight / jitter buffer
     }
 
     def save() -> None:
@@ -109,7 +112,7 @@ async def run(a: argparse.Namespace) -> None:
     pc = RTCPeerConnection()
     pc.addTrack(SceneVideo(a.scenes.split(","), a.seconds_per_scene))
     mic = pc.addTrack(Tone(440))
-    call_state = {"state": "idle"}
+    call_state: dict[str, Any] = {"state": "idle", "left_active_at": None}
 
     @pc.on("track")
     def on_track(track: Any) -> None:
@@ -122,9 +125,13 @@ async def run(a: argparse.Namespace) -> None:
                 if track.kind != "audio":
                     continue
                 peak = int(np.abs(fr.to_ndarray()).max())
-                key = (
-                    "heard_peak_during_call" if call_state["state"] == "active" else "heard_peak_outside_call"
-                )
+                left = call_state["left_active_at"]
+                if call_state["state"] == "active":
+                    key = "heard_peak_during_call"
+                elif left is not None and time.monotonic() - left < TAIL_S:
+                    key = "heard_peak_hangup_tail"
+                else:
+                    key = "heard_peak_outside_call"
                 status[key] = max(status[key], peak)
 
         asyncio.ensure_future(pump())
@@ -152,6 +159,8 @@ async def run(a: argparse.Namespace) -> None:
             if m["type"] == "answer":
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=m["sdp"], type="answer"))
             elif m["type"] == "call_state":
+                if call_state["state"] == "active" and m["state"] != "active":
+                    call_state["left_active_at"] = time.monotonic()
                 call_state["state"] = m["state"]
                 status["call_states"].append(m["state"])
                 if m["state"] == "ringing" and m.get("initiator") == "operator" and a.auto_accept:

@@ -147,6 +147,7 @@ describe("incoming call", () => {
     expect(dlg).toHaveFocus();
     expect(synth.spoken.at(-1)).toBe("Your helper wants to talk. Accept or decline.");
     expect(gum.fn).toHaveBeenCalledTimes(1); // camera only, no microphone yet
+    expect((document.querySelector("[data-testid=remote-audio]") as HTMLAudioElement).muted).toBe(true); // helper audio muted locally while ringing
 
     await user.click(within(dlg).getByRole("button", { name: "Accept" }));
     expect(ws.sentOfType("call_accept")).toHaveLength(1);
@@ -156,6 +157,7 @@ describe("incoming call", () => {
       await flush();
     });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect((document.querySelector("[data-testid=remote-audio]") as HTMLAudioElement).muted).toBe(false);
     const mic = audioSender.track as FakeTrack;
     expect(mic?.kind).toBe("audio");
     expect(gum.fn.mock.calls[1]![0]).toMatchObject({ audio: { echoCancellation: true } });
@@ -180,6 +182,7 @@ describe("incoming call", () => {
     await waitFor(() => expect(liveRegionsText()).toContain("The call has ended."));
     expect(screen.queryByRole("region", { name: "Call" })).not.toBeInTheDocument();
     expect(screen.getByTestId("status-mic")).toHaveTextContent("Microphone: off");
+    expect((document.querySelector("[data-testid=remote-audio]") as HTMLAudioElement).muted).toBe(true); // in-flight helper audio after hang-up is never played
   });
 
   it("Decline: no microphone, and 'Call declined.' is announced", async () => {

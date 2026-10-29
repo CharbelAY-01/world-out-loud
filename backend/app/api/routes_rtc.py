@@ -22,6 +22,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import time
 from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
@@ -93,16 +94,24 @@ async def rtc_signal(ws: WebSocket) -> None:
         await ws.close(code=4429, reason=str(exc))
         return
     token = str(hello.get("token", ""))
+    # re-authorise on a fixed schedule, NOT only when the socket is idle: a client that keeps sending
+    # (heartbeats, candidates) must not escape revocation
+    reauth_at = time.monotonic() + st.settings.rtc_reauth_s
     try:
         while True:
-            try:
-                raw = await asyncio.wait_for(ws.receive_text(), timeout=st.settings.rtc_reauth_s)
-            except TimeoutError:
+            raw: str | None = None
+            with contextlib.suppress(TimeoutError):
+                raw = await asyncio.wait_for(
+                    ws.receive_text(), timeout=max(0.0, reauth_at - time.monotonic())
+                )
+            if time.monotonic() >= reauth_at:
                 with db_session() as db:
                     still_valid = resolve_token(db, token) is not None
                 if not still_valid:  # device revoked / admin token expired while connected
                     await ws.close(code=4401, reason="credentials revoked")
                     break
+                reauth_at = time.monotonic() + st.settings.rtc_reauth_s
+            if raw is None:
                 continue
             if len(raw) > st.settings.rtc_max_message_bytes:
                 await ws.close(code=1009, reason="message too large")

@@ -9,6 +9,7 @@ This is still not a physical-phone test (see docs/qa/WEBRTC_MANUAL_DEVICE_MATRIX
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import fractions
 import json
 import socket
@@ -26,6 +27,7 @@ import uvicorn
 import websockets
 from aiortc import MediaStreamTrack, RTCPeerConnection, RTCSessionDescription
 
+from app.api.routes_rtc import origin_allowed
 from app.main import create_app
 from app.services.webrtc.call import CallError, CallState
 from app.state import get_state
@@ -214,6 +216,24 @@ async def _until(pred: Any, limit_s: float, step: float = 0.1) -> bool:
 # ----------------------------------------------------------------------------- tests
 
 
+def test_signaling_origin_policy():
+    """A phone on the LAN opens https://<laptop-ip>:8443 -> same origin -> allowed in demo mode; other
+    sites never; loopback dev-server origins only in dev/test."""
+
+    class Ws:
+        def __init__(self, origin: str | None, host: str) -> None:
+            self.headers = {"host": host} | ({"origin": origin} if origin else {})
+
+    lan = "192.168.1.20:8443"
+    assert origin_allowed(Ws("https://192.168.1.20:8443", lan), [], dev=False)  # type: ignore[arg-type]
+    assert not origin_allowed(Ws("https://192.168.1.99:8443", lan), [], dev=False)  # type: ignore[arg-type]
+    assert not origin_allowed(Ws("https://evil.example", lan), [], dev=True)  # type: ignore[arg-type]
+    assert not origin_allowed(Ws("http://localhost:5173", lan), [], dev=False)  # type: ignore[arg-type]
+    assert origin_allowed(Ws("http://localhost:5173", "127.0.0.1:8000"), [], dev=True)  # type: ignore[arg-type]
+    assert origin_allowed(Ws("https://ok.example", lan), ["https://ok.example"], dev=False)  # type: ignore[arg-type]
+    assert origin_allowed(Ws(None, lan), [], dev=False)  # type: ignore[arg-type]  # non-browser: token still required
+
+
 def test_call_state_machine_rules():
     c = CallState(ring_timeout_s=5)
     with pytest.raises(CallError):
@@ -362,6 +382,11 @@ def test_signaling_authorization_and_validation(live_server: str):
             assert json.loads(await ws.recv())["code"] == "call_not_allowed"
             await ws.send(json.dumps({"type": "call_request"}))  # no operator online
             assert json.loads(await ws.recv())["code"] == "call_not_allowed"
+            # flood: more than 300 messages in 10 s -> rate_limited errors (socket stays bounded, not processed)
+            for _ in range(310):
+                await ws.send(json.dumps({"type": "wat"}))
+            codes = [json.loads(await asyncio.wait_for(ws.recv(), 10)).get("code") for _ in range(310)]
+            assert "rate_limited" in codes
             await ws.send("x" * 80_000)
             with pytest.raises(websockets.ConnectionClosed) as ei:
                 await ws.recv()
@@ -386,6 +411,39 @@ def test_revoked_device_signaling_socket_is_closed(live_server: str):
                 for _ in range(20):
                     await asyncio.wait_for(ws.recv(), 5)
             assert ei.value.rcvd.code == 4401
+
+    asyncio.run(scenario())
+
+
+def test_revoked_device_is_closed_even_while_it_keeps_sending(live_server: str):
+    """A client that never goes quiet (heartbeats) must still be re-authorised (live server: reauth 1 s)."""
+    ids = _setup(live_server)
+    c = httpx.Client(base_url=f"http://{live_server}", headers={"Authorization": f"Bearer {ids['admin']}"})
+    dev_id = httpx.get(
+        f"http://{live_server}/api/v1/auth/me", headers={"Authorization": f"Bearer {ids['device']}"}
+    ).json()["device_id"]
+
+    async def scenario() -> None:
+        async with websockets.connect(f"ws://{live_server}/api/v1/rtc/signal") as ws:
+            await ws.send(json.dumps({"token": ids["device"], "session_id": ids["session"]}))
+            assert json.loads(await ws.recv())["type"] == "ready"
+            c.delete(f"/api/v1/devices/{dev_id}")
+
+            async def keep_pinging() -> None:
+                with contextlib.suppress(websockets.ConnectionClosed):
+                    while True:
+                        await ws.send(json.dumps({"type": "ping", "t": 0}))
+                        await asyncio.sleep(0.2)
+
+            pinger = asyncio.create_task(keep_pinging())
+            try:
+                with pytest.raises(websockets.ConnectionClosed) as ei:
+                    deadline = time.monotonic() + 6
+                    while time.monotonic() < deadline:
+                        await asyncio.wait_for(ws.recv(), 6)
+                assert ei.value.rcvd.code == 4401
+            finally:
+                pinger.cancel()
 
     asyncio.run(scenario())
 
