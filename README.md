@@ -1,11 +1,12 @@
 # World Out Loud — an AI that describes the world out loud
 
 University proof of concept for *Multimedia Database and Image Processing* (Université Antonine, Fall 2026–2027).
-A phone camera streams live video to a laptop; the server keeps the **useful** frames (sharp, new,
+A phone camera streams live video to a laptop over **WebRTC**; the server keeps the **useful** frames (sharp, new,
 informative), reads signs (OCR), spots objects and stores everything in a multimedia database. The user asks
 out loud — *"What does that sign say?"*, *"What was written on the door I just passed?"* — and hears a short,
 evidence-based answer in **English or French**. A web dashboard shows the live stream, the memory timeline and
-every question with the frames that justify the answer.
+every question with the frames that justify the answer. A sighted helper at the dashboard can also **talk with the
+user** (two-way WebRTC audio) — only after the user accepts.
 
 > **Safety:** this is a helper, **not** a replacement for a white cane, guide dog or mobility training. It never
 > says that anything is "safe", it says *"I'm not sure"* when evidence is weak, and it does not recognise faces.
@@ -17,8 +18,17 @@ every question with the frames that justify the answer.
 Screenshots come from automated runs with Chromium's synthetic camera and synthetic scenes (no real people or places).
 
 ## What works (verified in this environment)
-* **STREAM** — phone `getUserMedia` + `MediaRecorder` → authenticated WebSocket → ffmpeg → **HLS** for the dashboard
-  (measured: stream live ≈ 1 s, dashboard player delay ≈ 2.2 s) + 2 fps frames for analysis.
+* **STREAM** — phone `getUserMedia` → **WebRTC** (aiortc server peer, DTLS-SRTP) → frames sampled at 2 fps for
+  analysis + relayed live to the dashboard (measured with Chromium fake devices: phone live 0.9 s, dashboard ≈ 1.5 s,
+  14–15 fps). Signaling over authenticated **WSS** (`/api/v1/rtc/signal`). The older MediaRecorder → ffmpeg → HLS
+  path remains as a fallback.
+* **TALK** — consented two-way call between the phone and the dashboard: call / accept / decline / mute / hang up;
+  the phone microphone turns on only after the user accepts; no call audio is recorded.
+* **BLIND-FIRST PHONE UX** — Start assistance, Ask AI (tap to start, tap to send), Speak to a person, Repeat last
+  answer, Pause/Stop, accessible incoming-call dialog, spoken status (can be turned off for screen readers).
+  See [docs/ux/BLIND_USER_JOURNEY.md](docs/ux/BLIND_USER_JOURNEY.md).
+* **TRUSTED HTTPS on the LAN** — local development CA + SAN certificate (no browser warning once the CA is
+  installed on the test phone); see [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 * **REMEMBER** — frame selection (blur incl. motion blur, darkness, pHash+SSIM novelty, text likelihood, OCR
   new-text check), classical enhancement (bonus), EasyOCR EN/FR, RT-DETR + OWL-ViT objects (incl. doors),
   multilingual text + CLIP image embeddings in FAISS, SQLite metadata, faces blurred in stored frames.
@@ -29,16 +39,18 @@ Screenshots come from automated runs with Chromium's synthetic camera and synthe
 * Measured on synthetic data: retrieval Recall@3 = 1.00, MRR 0.93; answers 27/27 correct, abstentions 15/15,
   refusals 9/9, **0/51 fabricated or unsafe claims**; EN ASR WER 0.00 (clean). Details: [docs/qa/METRICS.md](docs/qa/METRICS.md).
 
-**Not yet verified:** a real phone (Android/iOS) end to end, real signs/voices, screen readers, user feedback —
-see [docs/qa/ACCEPTANCE_REPORT.md](docs/qa/ACCEPTANCE_REPORT.md). The project is therefore *not* QA-signed-off yet.
+**Not yet verified:** a real phone (Android/iOS) end to end (WebRTC, call audio, CA trust), TalkBack/VoiceOver,
+real signs/voices, user feedback — see [docs/qa/POST_UPGRADE_ACCEPTANCE_REPORT.md](docs/qa/POST_UPGRADE_ACCEPTANCE_REPORT.md)
+and [docs/qa/ACCEPTANCE_REPORT.md](docs/qa/ACCEPTANCE_REPORT.md). The project is therefore *not* QA-signed-off yet.
 
 ## Architecture
 ```mermaid
 flowchart LR
-  P[Phone PWA] -- "WSS video chunks" --> B[FastAPI]
-  P -- "audio / text question" --> B
-  B --> F[ffmpeg] -- HLS --> D[Dashboard]
-  F -- "JPEG 2 fps" --> W[Frame worker: select → enhance → OCR → detect → blur faces → embed]
+  P[Phone PWA] -- "WebRTC video (+ call audio)" --> B[FastAPI + aiortc hub]
+  P -- "WSS signaling · HTTPS question" --> B
+  B -- "WebRTC video (+ call audio)" --> D[Dashboard]
+  D -- "WebRTC operator mic (call only)" --> B
+  B -- "frames 2 fps" --> W[Frame worker: select → enhance → OCR → detect → blur faces → embed]
   W --> S[(SQLite + media + FAISS)]
   B -- "retrieve → grounded answer → safety" --> P
   P -- "speechSynthesis" --> U((User))
@@ -46,10 +58,11 @@ flowchart LR
 More: [architecture](docs/architecture/ARCHITECTURE.md) · [data model / ERD](docs/architecture/DATA_MODEL.md) ·
 [AI pipeline, thresholds, prompts](docs/architecture/AI_PIPELINE.md) · [OpenAPI](docs/architecture/openapi.json) ·
 [decisions](docs/ADR.md) · [design system](docs/ux/DESIGN_SYSTEM.md) · [UX spec](docs/ux/UX_SPEC.md) ·
-[accessibility](docs/ux/ACCESSIBILITY.md)
+[accessibility](docs/ux/ACCESSIBILITY.md) · **[why each technology](docs/architecture/WHY_EACH_TECHNOLOGY.md)** ·
+[WebRTC/TLS decisions](docs/architecture/DECISIONS.md)
 
 ## Stack
-Backend: Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2 + Alembic, SQLite, FAISS, OpenCV, imagehash, ffmpeg
+Backend: Python 3.11, FastAPI, aiortc 1.15 (WebRTC), Pydantic v2, SQLAlchemy 2 + Alembic, SQLite, FAISS, OpenCV, imagehash, ffmpeg
 (bundled `imageio-ffmpeg`), EasyOCR, transformers (RT-DETR, OWL-ViT, SmolVLM/Qwen3-VL optional),
 sentence-transformers, faster-whisper. Frontend: React 18, TypeScript (strict), Vite 5, Tailwind 3, TanStack
 Query, React Router, Radix, hls.js, vite-plugin-pwa. Tests: pytest, Vitest + Testing Library, Playwright + axe,
@@ -79,14 +92,19 @@ powershell -ExecutionPolicy Bypass -File scripts\dev_windows.ps1 -Seed
 * Phone app (desktop browser): http://localhost:5173/m/ · Dashboard: http://localhost:5174/dashboard/
 `-Seed` adds a clearly-labelled synthetic demo session (never shown as live). Stop with Ctrl+C in each window.
 
-### Run the live phone demo (LAN HTTPS, one origin)
+### Run the live phone demo (trusted LAN HTTPS + WebRTC, one origin, no GPU)
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\demo_setup.ps1 -Seed      # builds apps, self-signed cert, TLS :8443
+powershell -ExecutionPolicy Bypass -File scripts\windows\setup-https.ps1          # once: local CA + SAN cert for your LAN IP
+powershell -ExecutionPolicy Bypass -File scripts\windows\start-secure.ps1 -Seed   # builds both apps, TLS on :8443 (CPU models)
+powershell -ExecutionPolicy Bypass -File scripts\windows\check-https.ps1          # 12 HTTPS checks + firewall TCP/UDP rules
 ```
-It prints `https://<laptop-ip>:8443/m/` (phone) and `/dashboard/`. Same Wi-Fi or phone hotspot; allow Python on
-private networks; accept the certificate warning once. Dashboard → *Devices & Sessions* → **Pair a phone** shows a
-6-digit code + QR (valid 5 min). On the phone: language → consent → pair → allow camera/mic → **Start session** →
-**Ask**. Details and caveats: [docs/DEPLOYMENT_AND_COLAB_LIMITS.md](docs/DEPLOYMENT_AND_COLAB_LIMITS.md).
+`start-secure.ps1` prints `https://<laptop-ip>:8443/m/` (phone) and `/dashboard/`. Install **only the public** CA
+certificate (`certs\share\WorldOutLoud-LocalDevCA.crt`) on the test phone — never `rootCA-key.pem` — and never click
+through a certificate warning. Allow Python (TCP 8443 **and UDP** for WebRTC) on the private network. Dashboard →
+*Devices & Sessions* → **Pair a phone** shows a 6-digit code (QR optional). On the phone: language → consent → type
+the code → **Start assistance** → **Ask AI** / **Speak to a person**; on the dashboard *Live* → **Call user**.
+Step-by-step (Android / iPhone trust, firewall, troubleshooting, cleanup):
+[docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 
 ## Tests and metrics
 ```powershell
@@ -123,7 +141,10 @@ SmolVLM / SmolVLM2 / Qwen3-VL (Apache-2.0, optional). Repository licence: pendin
   optional VLM is slow on CPU (see notebooks for measured numbers).
 * French ASR is weaker than English on our synthetic voices (base WER 0.21 vs 0.00 clean; small 0.13).
 * Object detection misses things; "not seen" is reported as "I'm not sure … that doesn't mean there isn't one".
-* Dashboard delay ≈ 2 s (HLS); not suitable for anything time-critical — and it is not a navigation aid.
+* Dashboard delay ≈ 1.5 s over WebRTC on localhost (≈ 2 s on the HLS fallback); not measured on a real phone/Wi-Fi.
+  Not suitable for anything time-critical — and it is not a navigation aid.
+* No STUN/TURN by default: phone and laptop must reach each other on the LAN (no internet relay). Streaming stops
+  when the phone screen locks or the browser goes to the background.
 * Single laptop, single admin; not production hosting.
 
 ## Repository layout

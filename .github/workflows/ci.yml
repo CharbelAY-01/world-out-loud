@@ -88,7 +88,7 @@ jobs:
           WOL_EMBEDDING_BACKEND=hashing WOL_ASR_BACKEND=none \
           nohup .venv/bin/python -m uvicorn app.main:app --port 8012 > ../backend.log 2>&1 &
           for i in $(seq 1 30); do curl -sf localhost:8012/health && break; sleep 1; done
-      - name: Mobile PWA journey (Chromium fake camera -> real WebSocket ingest -> ffmpeg)
+      - name: Mobile PWA E2E (fake camera/mic -> WebRTC ingest + two-way call, legacy WebSocket/HLS journey)
         working-directory: apps/mobile-pwa
         run: npx playwright test --project=phone-390
         env:

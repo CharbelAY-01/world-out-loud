@@ -30,3 +30,6 @@ found by running the system (seed runs, real-model evaluations, E2E), not by ins
 | BUG-024 | Low | notebook builder review | dashboard would report detection device "cuda" on GPU machines although detectors stay on CPU | slot registered with the torch device | report "cpu" | — | Fixed |
 | OPEN-001 | Medium | integrated E2E | French voice question took 6.0 s ASR vs 0.9 s English in one run | not reproduced: two isolated re-runs on the upgraded stack gave 0.89 s and 0.85 s; most likely CPU contention with concurrent frame analysis (or the old stack) | none needed; monitor `asr_ms` in Q&A timings | integrated E2E re-runs | Closed (not reproducible) |
 | BUG-020 | Medium | design review | A revoked device's *already open* ingest WebSocket kept streaming | token checked at connect only | re-authorise every 10 s, close 4401 | `test_revoked_device_stream_is_closed` | Fixed |
+
+## Upgrade (WebRTC / accessibility / HTTPS)
+BUG-025 … BUG-039 are documented in [BUGS_FIXED.md](BUGS_FIXED.md) (two High-severity security fixes: open signaling sockets re-authorised on a fixed schedule; one High connectivity fix: firewall rule for the base Python interpreter).

@@ -1,8 +1,34 @@
 # Likely questions and accurate answers
 
-**Which streaming protocol did you use and why not WebRTC?** HLS. The phone records with `MediaRecorder` and sends
-chunks over an authenticated WebSocket; ffmpeg packages HLS (1 s segments) for the dashboard. WebRTC would need
-STUN/TURN and a media server; HLS works in every browser for free. Cost: ≈2 s dashboard delay (measured).
+**Which streaming protocol do you use?** WebRTC. The phone's camera track goes to a Python WebRTC peer (aiortc)
+on the laptop; the server decodes it, samples 2 frames/s into the memory pipeline and relays the video to the
+dashboard. Audio for the helper call goes through the same hub. Signaling (offer/answer/ICE) runs over an
+authenticated WSS socket. We first built HLS (MediaRecorder → ffmpeg), which adds ≈2 s and has no voice path, so it
+is kept only as a fallback. Measured with Chromium fake devices: phone live 0.9 s, dashboard video ≈1.5 s, 14–15 fps.
+
+**Why a server hub and not peer-to-peer phone ↔ dashboard?** The server must see the video anyway (to remember
+frames), it enforces consent (audio is forwarded only during an accepted call) and authorization, and the phone
+uploads one stream regardless of how many dashboards watch.
+
+**WebRTC vs WebSocket vs HTTPS vs STUN/TURN?** HTTPS/TLS protects the pages, API and the WSS signaling socket; WebRTC
+carries the media itself, always encrypted with DTLS-SRTP; STUN discovers public addresses and TURN relays media
+when no direct path exists. On a LAN we need neither, so none is configured (no third party contacted).
+
+**Why did you need your own certificate authority?** Phones only allow camera/microphone on a secure context;
+`http://192.168.x.x` is not one, and a self-signed certificate shows a warning that users must never be taught to
+click through. A local development CA (same model as mkcert) signs a certificate for the laptop's LAN IP; the test
+phone installs only the CA's public certificate. Not suitable for public deployment (that would use a real domain
+and ACME/Let's Encrypt).
+
+**Can the helper secretly turn on the phone's camera or microphone?** No. The camera starts only when the user
+presses Start assistance; the phone microphone only after the user accepts or requests a call (or while they ask
+the AI). The server forwards audio only while the call state is "active". Tested at protocol level and in the
+browser (no audio sender before Accept).
+
+**How is the app usable without sight?** Large native buttons with spoken names, tap-to-start/tap-to-send for
+questions (no hold gesture), an alert dialog that takes focus for incoming calls, spoken status that can be turned
+off for screen-reader users, answers spoken once. Automated axe scans pass; TalkBack/VoiceOver tests with a real
+user are still outstanding — we say so.
 
 **How do you decide which frames to keep?** 2 fps samples are scored: Laplacian variance (blur), gradient
 anisotropy (motion blur), mean luminance (dark), pHash and SSIM against the last 8 kept views (novelty), MSER text

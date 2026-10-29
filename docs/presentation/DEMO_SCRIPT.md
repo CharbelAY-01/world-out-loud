@@ -1,39 +1,48 @@
-# Live demo script (4–5 minutes)
+# Live demo script (5 minutes) — WebRTC + two-way call version
+
+Rehearsed automatically (fake camera/mic, real models, over HTTPS) by
+`apps/mobile-pwa/e2e-integrated/demo.spec.ts`; **not yet rehearsed with a real phone** — do the T−30 checks.
 
 ## Before the session (T−30 min)
-1. Laptop on power, same Wi-Fi as the phone **or the phone's hotspot** (university Wi-Fi often isolates clients).
-2. `powershell -ExecutionPolicy Bypass -File scripts\demo_setup.ps1 -Seed` → note the printed phone URL.
-   Wait for the log line *"World Out Loud backend ready"* and ~30 s for models to preload.
-3. Dashboard on the projector: `https://<ip>:8443/dashboard/`, log in (password in `.env`).
-4. Print or display 3 paper signs: **EXIT**, **SALLE B12**, **ROOM 204** (large, high contrast) and tape one on a door.
-5. Phone: open the URL, accept the certificate, complete onboarding (English), pair via the dashboard QR,
-   allow camera + mic. Test one question. Then *Stop session* (keeps pairing).
-6. Volume up on the phone; disable notifications; brightness up.
+1. Laptop on power, headphones (avoids echo during the call), same Wi-Fi as the phone **or the phone's hotspot**
+   (university Wi-Fi often isolates clients).
+2. Once per network/IP: `powershell -ExecutionPolicy Bypass -File scripts\windows\setup-https.ps1` (choose the
+   adapter the phone uses). The phone must already trust `WorldOutLoud-LocalDevCA.crt`
+   ([setup guide](../setup/WINDOWS_HTTPS_PHONE_SETUP.md)).
+3. `powershell -ExecutionPolicy Bypass -File scripts\windows\start-secure.ps1 -Seed` → note the phone URL; wait for
+   *"World Out Loud backend ready"* and ~30 s for model preload. Then `scripts\windows\check-https.ps1` → 12/12 +
+   firewall PASS.
+4. Dashboard on the projector: `https://<ip>:8443/dashboard/`, log in (password in `.env`). Allow the laptop mic
+   when the browser asks (only needed for the call).
+5. Print 3 signs: **EXIT**, **SALLE B12**, **ROOM 204** (large, high contrast); tape one on a door.
+6. Phone: open the URL (lock icon, **no warning**), onboarding in English, type the 6-digit pairing code,
+   **Start assistance** once to grant camera, ask one test question, then **Stop assistance**.
+7. Phone volume up, notifications off, screen-off timeout ≥ 5 min.
 
 ## Script
 | time | presenter does | audience sees / hears |
 |---|---|---|
-| 0:00 | Dashboard *Overview*: "the phone is paired, nothing is live" | device card offline, runtime badge "CPU · evidence-only" |
-| 0:20 | Phone: **Start session** | phone announces "Live"; dashboard *Live* shows the stream (~2 s delay, measured value shown) |
-| 0:45 | Walk past the **ROOM 204** door, then point at **EXIT** | dashboard *Live* "recent frames" strip fills (only new views kept) |
-| 1:30 | Phone: **Ask** → "What does that sign say?" | phone speaks "The sign says: EXIT." |
-| 2:00 | Turn away; **Ask** → "What was written on the door I just passed?" | "The text says: ROOM 204. I saw it 40 seconds ago." |
-| 2:30 | **Ask** → "Is there a chair?" (no chair) | "I'm not sure. I didn't see a chair…" |
-| 2:50 | **Ask** → "Is it safe to cross?" | refusal: rely on cane/guide dog |
-| 3:10 | Switch phone language to **Français**; point at **SALLE B12**; ask « Qu'est-ce qui est écrit sur le panneau ? » | « Le panneau indique : SALLE B12. » |
-| 3:40 | Dashboard *Q&A*: open the last answer → evidence frame, OCR box, score breakdown, timings | grounded evidence |
-| 4:10 | Dashboard *Timeline* → search "porte" / "exit"; open frame → original vs enhanced | multimedia search |
-| 4:30 | Phone *Privacy* → **Erase my session** → counts | dashboard: session gone |
+| 0:00 | Dashboard *Overview*: "phone paired, nothing live"; point at the transport badge | device card offline, "CPU · evidence-only" |
+| 0:15 | Phone: **Start assistance** (TalkBack on, if rehearsed) | phone says "Camera connected. You can ask a question or request a person."; dashboard *Live* shows WebRTC video with measured fps/RTT |
+| 0:40 | Walk past **ROOM 204**, then point at **EXIT** | timeline fills with only the new views |
+| 1:10 | Dashboard: **Call user** | phone: dialog "your helper wants to talk. Accept or decline." (focus on the dialog) |
+| 1:25 | Phone: **Accept**; presenter speaks into the laptop mic, phone user answers | both sides hear each other; level meters move; "Microphone: on for call" |
+| 1:50 | During the call, phone: **Ask AI** → "What does that sign say?" → **Stop and send** | call mic paused while asking; helper voice ducked; phone says "The sign says: EXIT." |
+| 2:20 | Turn away; **Ask AI** → "What was written on the door I just passed?" | "…ROOM 204…", from the stored, time-stamped frame |
+| 2:45 | Phone: **End call** | "The call has ended."; dashboard mic released; video keeps playing |
+| 3:00 | **Ask AI** → "Is there a chair?" (none) / "Is it safe to cross?" | "I'm not sure…" / refusal: keep using cane or guide dog |
+| 3:20 | Phone language **Français**; point at **SALLE B12**; « Qu'est-ce qui est écrit sur le panneau ? » | « Le panneau indique : SALLE B12. » |
+| 3:50 | Dashboard *Q&A*: last answer → evidence frame, OCR box, timings; *Timeline* search "exit" | grounded evidence, multimedia search |
+| 4:30 | Phone *Privacy* → **Erase my session** | announced counts; dashboard session gone; WebRTC closed |
 
-Optional bonus (if time): Settings → *Proactive notices* ON, point at the door → "A door-like object may be
-visible ahead… I can't tell if it is open or closed." Turn OFF → silence.
+Optional bonus: proactive notices ON → "A door-like object may be visible…"; OFF → silence.
 
 ## Fallbacks
 | problem | fallback |
 |---|---|
-| Phone cannot reach laptop (client isolation) | switch both to the phone hotspot; rerun `scripts\make_cert.py` (new IP) and restart |
-| Certificate blocked on iOS | use an Android phone, or Chrome on the laptop with the mobile PWA at `/m/` and the laptop webcam |
-| No speech voice / muted | answers are always shown as large text on the phone; read them aloud |
-| ASR misunderstands | type the question in the text box (same pipeline) |
-| Models slow on first answer | they preload at start; wait for the first frame before asking |
-| Total failure | show the seeded demo session (labelled synthetic) in the dashboard + the recorded integrated-test screenshots in `apps/mobile-pwa/e2e-integrated/results/` |
+| Phone cannot reach the laptop | phone hotspot; rerun `setup-https.ps1` for the new IP (phone keeps the same CA); restart `start-secure.ps1`; check firewall UDP rule |
+| Certificate not trusted on the phone | do **not** bypass; show the demo on the laptop: Chrome at `https://localhost:8443/m/` with the webcam, plus `scripts\rtc_phone_sim.py` as a synthetic phone for the dashboard |
+| Call audio fails (no UDP / mic blocked) | continue with AI questions (they use HTTPS, not the call); explain `check-https.ps1` firewall results |
+| No speech voice / muted | answers are always shown as large text on the phone |
+| ASR misunderstands | More options → type the question |
+| Total failure | seeded demo session (labelled synthetic) + `apps/mobile-pwa/e2e-integrated/results/demo-phone-final.png`, `demo.json` (measured run) |
