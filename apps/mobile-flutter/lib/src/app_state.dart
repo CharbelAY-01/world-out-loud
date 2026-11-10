@@ -51,7 +51,7 @@ class AppState extends ChangeNotifier {
     this.vadConfig = const VadConfig(),
     this.echoTail = const Duration(milliseconds: 600),
     this.thinkingCueAfter = const Duration(seconds: 4),
-    this.obstacleRepeatGap = const Duration(seconds: 3),
+    this.obstacleRepeatGap = const Duration(milliseconds: 2500),
     this.guideInterval = const Duration(seconds: 4),
     this.guideDuration = const Duration(seconds: 60),
     DateTime Function()? clock,
@@ -270,6 +270,7 @@ class AppState extends ChangeNotifier {
       rtc = c;
       c.addListener(notifyListeners);
       c.beforeCallMic = _stopListening;
+      c.obstacleLang = lang.code;
       c.setObstacleCues(obstacleCues);
       _rtcSub = c.events.listen(_onRtcEvent);
       _userPaused = false;
@@ -366,8 +367,17 @@ class AppState extends ChangeNotifier {
         }, critical: true);
       case CallMicDenied():
         announce(t('call.micDenied'), critical: true);
-      case ObstacleWarning(:final position):
-        unawaited(_obstacle(position));
+      case ObstacleWarning(:final position, :final text, :final level):
+        unawaited(_obstacle(position, serverText: text, level: level));
+      case CallVoiceCommand(:final command):
+        announce(
+          t(switch (command) {
+            'mute' => 'call.voiceMuted',
+            'unmute' => 'call.voiceUnmuted',
+            _ => 'call.voiceEnding',
+          }),
+          critical: true,
+        );
     }
   }
 
@@ -410,15 +420,31 @@ class AppState extends ChangeNotifier {
 
   /// "Careful: something may be close ahead." Interrupts the app's own speech (never the helper), vibrates,
   /// and is always spoken, even when spoken status messages are off. An attention cue, never a guarantee.
-  Future<void> _obstacle(String position) async {
+  Future<void> _followLanguage(Transcript tr, String text) async {
+    final heard = tr.language;
+    final sure = (tr.languageProbability ?? 0) >= 0.7 && text.split(' ').length >= 2;
+    if (heard == null || !sure || heard == lang.code || (heard != 'en' && heard != 'fr')) return;
+    await chooseLanguage(langFromCode(heard)); // answers, voice and obstacle warnings follow the user's language
+    rtc?.obstacleLang = lang.code;
+    if (obstacleCues) rtc?.setObstacleCues(true);
+  }
+
+  int _lastObstacleLevel = 0;
+
+  Future<void> _obstacle(String position, {String? serverText, int level = 1}) async {
     final now = _clock();
-    if (!obstacleCues || now.difference(_lastObstacleAt) < obstacleRepeatGap) return;
+    // repeat at most every obstacleRepeatGap - except when it gets worse ("careful" -> "stop")
+    if (!obstacleCues) return;
+    if (now.difference(_lastObstacleAt) < obstacleRepeatGap && level <= _lastObstacleLevel) return;
     _lastObstacleAt = now;
-    final text = t(switch (position) {
-      'left' => 'obstacle.left',
-      'right' => 'obstacle.right',
-      _ => 'obstacle.ahead',
-    });
+    _lastObstacleLevel = level;
+    final text =
+        serverText ??
+        t(switch (position) {
+          'left' => 'obstacle.left',
+          'right' => 'obstacle.right',
+          _ => 'obstacle.ahead',
+        });
     lastObstacle = text;
     _obstacleClear?.cancel();
     _obstacleClear = Timer(const Duration(seconds: 4), () {
@@ -512,7 +538,8 @@ class AppState extends ChangeNotifier {
     _setVoice(VoicePhase.thinking);
     unawaited(haptic?.call(Haptic.heard));
     try {
-      final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), lang.code);
+      // the spoken language is detected each time: the user may switch between English and French
+      final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), 'auto:${lang.code}');
       if (seq != _utteranceSeq) return;
       final text = tr.text.trim();
       if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
@@ -520,6 +547,7 @@ class AppState extends ChangeNotifier {
         return;
       }
       lastHeard = text;
+      await _followLanguage(tr, text);
       final cmd = parseCommand(text);
       if (guiding &&
           !const {

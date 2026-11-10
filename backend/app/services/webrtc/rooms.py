@@ -30,8 +30,9 @@ from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSession
 from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 
-from app.services.safety.obstacle import ObstacleDetector
+from app.services.safety.obstacle import ObstacleDetector, looming_avoid
 from app.services.webrtc.call import CallError, CallState, Role
+from app.services.webrtc.call_voice import CallUtteranceCutter, parse_call_command
 from app.services.webrtc.tracks import ForwardedAudioTrack, ForwardedVideoTrack
 
 logger = logging.getLogger("wol.rtc")
@@ -62,6 +63,7 @@ class Participant:
     mic_muted: bool = False
     audio_frames_in: int = 0
     msg_times: list[float] = field(default_factory=list)
+    voice: CallUtteranceCutter | None = None
 
 
 @dataclass(eq=False)
@@ -82,6 +84,11 @@ class Room:
     obstacle: ObstacleDetector = field(default_factory=ObstacleDetector)
     last_obstacle_sample: float = 0.0
     obstacle_busy: bool = False
+    obstacle_lang: str = "en"
+    last_proximity_sample: float = 0.0
+    proximity_busy: bool = False
+    last_cue_t: float = -1e9
+    last_cue_level: int = 0  # 1 careful, 2 stop
 
     def participants(self) -> list[Participant]:
         return ([self.phone] if self.phone else []) + list(self.operators.values())
@@ -101,6 +108,11 @@ class RtcManager:
         on_phone_state: Callable[[str, bool], None],
         publish: Callable[..., None],
         obstacle_fps: float = 5.0,
+        proximity: Callable[[np.ndarray], dict[str, Any] | None] | None = None,
+        proximity_interval_s: float = 1.0,
+        cue_text: Callable[[str, dict[str, Any]], str] | None = None,
+        cue_cooldown_s: float = 2.5,
+        call_asr: Callable[[bytes, str], str] | None = None,
     ) -> None:
         self.ice_servers = ice_servers
         self.analysis_interval = 1.0 / max(0.1, analysis_fps)
@@ -112,6 +124,11 @@ class RtcManager:
         self.on_phone_state = on_phone_state
         self.publish = publish
         self.obstacle_interval = 1.0 / max(0.5, obstacle_fps)
+        self.proximity = proximity
+        self.proximity_interval = proximity_interval_s
+        self.cue_text = cue_text
+        self.cue_cooldown_s = cue_cooldown_s
+        self.call_asr = call_asr  # transcribes short call utterances for the voice commands only
         self.rooms: dict[str, Room] = {}
         self._ticker: asyncio.Task[None] | None = None
 
@@ -256,6 +273,8 @@ class RtcManager:
             if p.role != "phone":
                 raise SignalError("forbidden", "only the phone user can switch obstacle cues")
             room.obstacle_enabled = bool(msg.get("enabled"))
+            if msg.get("lang") in ("en", "fr"):
+                room.obstacle_lang = str(msg["lang"])
             room.obstacle.reset()
             await p.send({"type": "obstacle_cues", "enabled": room.obstacle_enabled})
         elif kind == "ping":
@@ -374,6 +393,15 @@ class RtcManager:
                     room.last_obstacle_sample = now
                     room.obstacle_busy = True
                     self._spawn(p, self._check_obstacle(room, p, frame.to_ndarray(format="gray"), now))
+                if (
+                    room.obstacle_enabled
+                    and self.proximity is not None
+                    and not room.proximity_busy
+                    and now - room.last_proximity_sample >= self.proximity_interval
+                ):
+                    room.last_proximity_sample = now
+                    room.proximity_busy = True
+                    self._spawn(p, self._check_proximity(room, p, frame.to_ndarray(format="bgr24"), now))
                 if now - room.last_sample >= self.analysis_interval:
                     room.last_sample = now
                     img = frame.to_ndarray(format="bgr24")
@@ -393,7 +421,43 @@ class RtcManager:
             room.obstacle_busy = False
         if cue is None or not room.obstacle_enabled or room.phone is not p:
             return
-        msg = {"type": "obstacle", "position": cue.position, "ttc_s": round(cue.ttc_s, 2)}
+        level = 2 if cue.ttc_s < 1.0 else 1  # under a second: "Stop!"
+        await self._send_cue(
+            room,
+            p,
+            t,
+            {
+                "position": cue.position,
+                "ttc_s": round(cue.ttc_s, 2),
+                "level": level,
+                "source": "looming",
+                "avoid": looming_avoid(room.obstacle.last, cue.position),
+            },
+        )
+
+    async def _check_proximity(self, room: Room, p: Participant, bgr: np.ndarray, t: float) -> None:
+        """About once a second: the object detector on the live frame -> a NAMED obstacle with a distance."""
+        assert self.proximity is not None
+        try:
+            near = await asyncio.to_thread(self.proximity, bgr)
+        except Exception:
+            logger.exception("proximity check failed")
+            near = None
+        finally:
+            room.proximity_busy = False
+        if near is None or not room.obstacle_enabled or room.phone is not p:
+            return
+        await self._send_cue(room, p, time.monotonic(), {**near, "source": "detector"})
+
+    async def _send_cue(self, room: Room, p: Participant, t: float, cue: dict[str, Any]) -> None:
+        level = int(cue.get("level", 1))
+        # cooldown, except when the danger gets worse ("careful" -> "stop")
+        if t - room.last_cue_t < self.cue_cooldown_s and level <= room.last_cue_level:
+            return
+        room.last_cue_t, room.last_cue_level = t, level
+        msg: dict[str, Any] = {"type": "obstacle", "ttc_s": None, **cue}
+        if self.cue_text is not None:
+            msg["text"] = self.cue_text(room.obstacle_lang, msg)
         with contextlib.suppress(Exception):
             await p.send(msg)
         self.publish(
@@ -412,10 +476,37 @@ class RtcManager:
                     op = room.operators.get(room.call.operator_conn or "")
                     if op is not None and op.out_audio is not None:
                         op.out_audio.push(frame)
+                if room.call.active and self.call_asr is not None:
+                    if p.voice is None:
+                        p.voice = CallUtteranceCutter()
+                    for wav in p.voice.feed_frame(frame):
+                        self._spawn(p, self._call_voice_command(room, p, wav))
+                elif p.voice is not None:
+                    p.voice.reset()
         except (MediaStreamError, asyncio.CancelledError):
             pass
         except Exception:
             logger.exception("phone audio pump failed")
+
+    async def _call_voice_command(self, room: Room, p: Participant, wav: bytes) -> None:
+        """The blind user cannot see End call / Mute: "end call", "mute", "unmute" spoken during the call."""
+        assert self.call_asr is not None
+        try:
+            text = await asyncio.to_thread(self.call_asr, wav, room.obstacle_lang)
+        except Exception:
+            logger.exception("call voice command transcription failed")
+            return
+        cmd = parse_call_command(text)
+        if cmd is None or not room.call.active or room.phone is not p:
+            return
+        if cmd == "end":
+            room.call.end("phone")
+            await self._call_changed(room)
+        else:
+            p.mic_muted = cmd == "mute"
+            await self._broadcast(room, {"type": "mute", "role": p.role, "muted": p.mic_muted})
+        with contextlib.suppress(Exception):
+            await p.send({"type": "call_command", "command": cmd})
 
     async def _pump_operator_audio(self, room: Room, p: Participant, track: Any) -> None:
         try:

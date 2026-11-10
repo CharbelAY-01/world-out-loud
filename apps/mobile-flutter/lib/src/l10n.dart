@@ -74,13 +74,13 @@ const Map<String, String> _en = {
   'call.speak': 'Speak to a person',
   'call.speakHint': 'Calls your helper at the laptop. Your microphone turns on only once the call starts.',
   'call.incomingTitle': '{name} wants to talk',
-  'call.incoming': '{name} wants to talk. Accept or decline.',
-  'call.incomingBody': 'Accept or decline. Your microphone turns on only if you accept.',
+  'call.incoming': '{name} wants to talk. Say accept, or decline.',
+  'call.incomingBody': 'Say accept or decline, or tap a button. Your microphone turns on only if you accept.',
   'call.accept': 'Accept',
   'call.decline': 'Decline',
   'call.calling': 'Calling your helper…',
   'call.cancel': 'Cancel call',
-  'call.connected': 'You are now speaking to your helper.',
+  'call.connected': 'You are now speaking to your helper. Say mute, unmute or end call at any time.',
   'call.activeWith': 'Speaking with {who}',
   'call.mute': 'Mute my microphone',
   'call.unmute': 'Unmute my microphone',
@@ -199,6 +199,9 @@ const Map<String, String> _en = {
   'guide.stopped': 'I stopped checking the way.',
   'guide.ended': 'I stopped checking the way. Ask again whenever you like.',
   'guide.notGuiding': 'I\'m not checking the way right now. Say keep checking to start.',
+  'call.voiceMuted': 'Your microphone is muted for the helper. Say unmute to talk again.',
+  'call.voiceUnmuted': 'Your helper can hear you again.',
+  'call.voiceEnding': 'Ending the call.',
 };
 
 const Map<String, String> _fr = {
@@ -266,13 +269,13 @@ const Map<String, String> _fr = {
   'call.speakHint':
       'Appelle la personne qui vous aide à l’ordinateur. Votre micro ne s’allume qu’une fois l’appel commencé.',
   'call.incomingTitle': '{name} veut vous parler',
-  'call.incoming': '{name} veut vous parler. Acceptez ou refusez.',
-  'call.incomingBody': 'Acceptez ou refusez. Votre micro ne s’allume que si vous acceptez.',
+  'call.incoming': '{name} veut vous parler. Dites accepte, ou refuse.',
+  'call.incomingBody': 'Dites accepte ou refuse, ou touchez un bouton. Votre micro ne s’allume que si vous acceptez.',
   'call.accept': 'Accepter',
   'call.decline': 'Refuser',
   'call.calling': 'Appel de la personne qui vous aide…',
   'call.cancel': 'Annuler l’appel',
-  'call.connected': 'Vous parlez maintenant avec la personne qui vous aide.',
+  'call.connected': 'Vous parlez maintenant avec la personne qui vous aide. Dites coupe mon micro, réactive le micro ou raccroche à tout moment.',
   'call.activeWith': 'En appel avec {who}',
   'call.mute': 'Couper mon micro',
   'call.unmute': 'Réactiver mon micro',
@@ -396,6 +399,10 @@ const Map<String, String> _fr = {
   'guide.stopped': 'J\'ai arrêté de vérifier le passage.',
   'guide.ended': 'J\'ai arrêté de vérifier le passage. Redemandez quand vous voulez.',
   'guide.notGuiding': 'Je ne vérifie pas le passage en ce moment. Dites continue de vérifier pour commencer.',
+  'call.voiceMuted':
+      'Votre micro est coupé pour la personne qui vous aide. Dites réactive le micro pour parler à nouveau.',
+  'call.voiceUnmuted': 'La personne qui vous aide vous entend à nouveau.',
+  'call.voiceEnding': 'Je termine l’appel.',
 };
 
 /// Translate [key] for [lang]; `{name}` placeholders are filled from [args]. Missing keys fall back to English,

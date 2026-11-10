@@ -22,6 +22,7 @@ class FakeServer {
   /// What "Whisper" hears in the next clip, and whether the laptop calls it noise.
   String heard = 'What does the sign say?';
   bool noiseOnly = false;
+  String heardLang = 'en';
 
   /// States returned by successive walking questions ("Can I pass?"), for keep-checking tests.
   List<String> navStates = ['open'];
@@ -44,8 +45,8 @@ class FakeServer {
         jsonEncode({
           'text': noiseOnly ? '' : heard,
           'noise_only': noiseOnly,
-          'language': 'en',
-          'language_probability': null,
+          'language': heardLang,
+          'language_probability': 0.95,
           'duration_s': 1.0,
           'asr_ms': 420.0,
           'model': 'faster-whisper-small(int8)',
@@ -433,6 +434,62 @@ void main() {
     expect((jsonDecode(h.server.questions.first.body) as Map)['text'], 'Can I pass?');
     await speak(tester, h, 'Pause');
     expect(h.state.guiding, isFalse);
+  });
+
+  testWidgets('speaking French switches the app to French and the answer comes in French', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.server.heardLang = 'fr';
+    await speak(tester, h, "Qu'est-ce que dit le panneau ?");
+    expect(h.state.lang, Lang.fr);
+    expect((jsonDecode(h.server.questions.last.body) as Map)['language'], 'fr');
+    expect(h.speaker.spoken.last, 'Le panneau indique : SORTIE.');
+    final clip = latin1.decode(h.server.transcribes.last.bodyBytes);
+    expect(clip, contains('auto:en'), reason: 'the language is detected, the current one is only the fallback');
+    h.server.heardLang = 'en';
+    await speak(tester, h, 'What does the sign say?');
+    expect(h.state.lang, Lang.en);
+  });
+
+  testWidgets('the laptop-worded obstacle warning is spoken; "stop" escalation is not held back', (tester) async {
+    final h = await boot(tester, store: {...paired, 'obstacleCues': '1'});
+    await startLive(tester, h);
+    const careful = 'Careful: a chair ahead, about 1 meter away. Step to your right, slowly.';
+    const stop = 'Stop! A chair very close ahead.';
+    await act(tester, () async {
+      await h.channel.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': null, 'level': 1, 'text': careful});
+      await until(() => h.speaker.spoken.contains(careful), what: 'careful');
+      await h.channel.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': 0.8, 'level': 2, 'text': stop});
+      await until(() => h.speaker.spoken.contains(stop), what: 'stop right after, despite the repeat gap');
+    });
+    expect(h.channel.ofType('obstacle_cues').single['lang'], 'en');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 4)));
+  });
+
+  testWidgets('during a call "mute" is said, not tapped: the laptop recognises it and the phone confirms', (
+    tester,
+  ) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await tester.runAsync(() => h.channel.receive(callState('ringing', 'operator')));
+    await tester.pumpAndSettle();
+    expect(h.speaker.spoken, contains('Your helper wants to talk. Say accept, or decline.'));
+    await speak(tester, h, 'Accept');
+    await act(tester, () async {
+      await h.channel.receive(callState('active', 'operator'));
+      await until(() => h.media.peer.micAttached, what: 'call mic');
+      await h.channel.receive({'type': 'call_command', 'command': 'mute'});
+      await until(
+        () => h.speaker.spoken.contains('Your microphone is muted for the helper. Say unmute to talk again.'),
+      );
+    });
+    expect(h.state.rtc!.userMuted, isTrue);
+    expect(h.media.peer.micEnabled, isTrue, reason: 'still live so the laptop can hear "unmute"');
+    await act(tester, () async {
+      await h.channel.receive({'type': 'call_command', 'command': 'unmute'});
+      await until(() => h.speaker.spoken.contains('Your helper can hear you again.'));
+    });
+    expect(h.state.rtc!.userMuted, isFalse);
   });
 
   testWidgets('a question that only contains a command word still goes to the AI', (tester) async {

@@ -45,7 +45,11 @@ class Session {
 }
 
 class Transcript {
-  Transcript(this.text, this.asrMs, this.model, {this.noiseOnly = false});
+  Transcript(this.text, this.asrMs, this.model, {this.noiseOnly = false, this.language, this.languageProbability});
+
+  /// Language Whisper heard ("en" / "fr") when asked to detect it, and how sure it was.
+  final String? language;
+  final double? languageProbability;
   final String text;
   final double? asrMs;
   final String? model;
@@ -221,6 +225,8 @@ class Api {
       (j['asr_ms'] as num?)?.toDouble(),
       j['model'] as String?,
       noiseOnly: j['noise_only'] == true,
+      language: j['language'] as String?,
+      languageProbability: (j['language_probability'] as num?)?.toDouble(),
     );
   }
 

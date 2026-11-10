@@ -120,9 +120,19 @@ class CallMicDenied extends RtcEvent {}
 
 /// The laptop saw the image expand quickly (looming): something may be close. An attention cue only.
 class ObstacleWarning extends RtcEvent {
-  ObstacleWarning(this.position, this.ttcS);
+  ObstacleWarning(this.position, this.ttcS, {this.text, this.level = 1});
   final String position; // left | ahead | right
-  final double ttcS;
+  final double? ttcS;
+
+  /// Spoken warning composed by the laptop in the user's language (names the obstacle, suggests a side).
+  final String? text;
+  final int level; // 1 careful, 2 stop
+}
+
+/// "end call" / "mute" / "unmute" spoken during a call, recognised by the laptop from the call audio.
+class CallVoiceCommand extends RtcEvent {
+  CallVoiceCommand(this.command);
+  final String command;
 }
 
 const Map<int, RtcError> fatalCloseCodes = {
@@ -197,9 +207,12 @@ class RtcController extends ChangeNotifier {
   Future<void> Function()? beforeCallMic;
 
   /// Opt-in obstacle cues (sent again after every reconnect, because the server forgets it with the socket).
+  /// Language of the laptop-composed obstacle warnings ("en" / "fr").
+  String obstacleLang = 'en';
+
   void setObstacleCues(bool on) {
     _obstacleCues = on;
-    if (_signalingOpen) _sendJson({'type': 'obstacle_cues', 'enabled': on});
+    if (_signalingOpen) _sendJson({'type': 'obstacle_cues', 'enabled': on, 'lang': obstacleLang});
   }
 
   void _set(void Function() f) {
@@ -370,7 +383,7 @@ class RtcController extends ChangeNotifier {
         if (d['call'] is Map) _updateCall(Map<String, dynamic>.from(d['call'] as Map));
         _lastPong = DateTime.now();
         _startHeartbeat();
-        if (_obstacleCues) _sendJson({'type': 'obstacle_cues', 'enabled': true});
+        if (_obstacleCues) _sendJson({'type': 'obstacle_cues', 'enabled': true, 'lang': obstacleLang});
         await _negotiate();
       case 'answer':
         final pc = _pc;
@@ -390,7 +403,25 @@ class RtcController extends ChangeNotifier {
       case 'obstacle':
         final pos = d['position'];
         final ttc = d['ttc_s'];
-        if (_obstacleCues && pos is String && ttc is num) _emit(ObstacleWarning(pos, ttc.toDouble()));
+        if (_obstacleCues && pos is String) {
+          _emit(
+            ObstacleWarning(
+              pos,
+              ttc is num ? ttc.toDouble() : null,
+              text: d['text'] is String ? d['text'] as String : null,
+              level: d['level'] is num ? (d['level'] as num).toInt() : 1,
+            ),
+          );
+        }
+      case 'call_command':
+        final cmd = d['command'];
+        if (cmd == 'mute' || cmd == 'unmute') {
+          _userMuted = cmd == 'mute';
+          if (callMic != CallMic.off && callMic != CallMic.denied && callMic != CallMic.starting) {
+            _set(() => callMic = _userMuted ? CallMic.muted : CallMic.on);
+          }
+        }
+        if (cmd is String) _emit(CallVoiceCommand(cmd));
       case 'error':
         if (d['code'] == 'call_not_allowed') {
           final msg = '${d['message'] ?? ''}';
@@ -585,7 +616,9 @@ class RtcController extends ChangeNotifier {
 
   void _applyMic() {
     final off = _userMuted;
-    _pc?.setCallMicEnabled(!off);
+    // muting is done by the laptop (it stops passing the voice to the helper) so that the user can still say
+    // "unmute": the track stays live; nothing is recorded either way
+    _pc?.setCallMicEnabled(true);
     if (callMic != CallMic.off && callMic != CallMic.denied && callMic != CallMic.starting) {
       _set(() => callMic = _userMuted ? CallMic.muted : CallMic.on);
     }

@@ -81,7 +81,7 @@ void main() {
     expect(media.speaker, isTrue, reason: 'call audio on the loudspeaker');
     // mute
     c.setCallMuted(true);
-    expect(media.peer.micEnabled, isFalse);
+    expect(media.peer.micEnabled, isTrue, reason: 'muted by the laptop so "unmute" can still be heard');
     expect(ch.ofType('mute').last, {'type': 'mute', 'muted': true});
     // hang up -> mic released at once, helper audio muted locally
     c.endCall();
@@ -143,7 +143,7 @@ void main() {
     await connect();
     expect(ch.ofType('obstacle_cues'), isEmpty, reason: 'OFF by default');
     c.setObstacleCues(true);
-    expect(ch.ofType('obstacle_cues').last, {'type': 'obstacle_cues', 'enabled': true});
+    expect(ch.ofType('obstacle_cues').last, {'type': 'obstacle_cues', 'enabled': true, 'lang': 'en'});
     await ch.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': 1.4});
     final w = events.whereType<ObstacleWarning>().single;
     expect((w.position, w.ttcS), ('ahead', 1.4));
