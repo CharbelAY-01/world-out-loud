@@ -267,6 +267,8 @@ enum VoiceCommand {
   obstacleOn,
   obstacleOff,
   stopTalking,
+  guide,
+  stopGuide,
 }
 
 const Map<String, String> _fold = {
@@ -363,7 +365,20 @@ VoiceCommand? parseCommand(String transcript) {
       'arrete(r)? l\'ecoute',
       'mets en pause',
     ],
-    VoiceCommand.stopTalking: ['stop talking', 'be quiet', 'silence', 'tais toi', 'chut', 'stop'],
+    VoiceCommand.stopGuide: [
+      '(stop|stop the) (checking|guiding|guidance)',
+      'stop guiding me',
+      'arrete(r)? de (verifier|guider|me guider)',
+    ],
+    VoiceCommand.guide: [
+      '(keep|continue|start) (checking|guiding( me)?|watching)( the way)?',
+      'guide me',
+      'check (the way|again)',
+      'guide moi',
+      'continue(r)? (de|a) (verifier|guider|me guider)',
+      'verifie(r)? (le chemin|encore)',
+    ],
+    VoiceCommand.stopTalking: ['stop talking', 'be quiet', 'silence', 'tais toi', 'chut', 'stop', 'arrete'],
     VoiceCommand.help: ['help', 'what can i say', 'aide', 'que puis je dire', 'qu\'est ce que je peux dire'],
   };
   for (final e in rules.entries) {

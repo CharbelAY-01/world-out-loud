@@ -457,53 +457,61 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
       return v;
     }
 
-    final body = !on
+    final Widget body = !on
         ? _OffLayout(state: s, l: l)
-        : Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (s.lastObstacle != null) _ObstacleBanner(text: s.lastObstacle!),
-              _StatusBanner(state: s, preview: preview, l: l),
-              const SizedBox(height: 12),
-              Expanded(
-                child: showCallPanel ? _CallPanel(state: s, l: l) : _VoiceButton(state: s, l: l),
-              ),
-              const SizedBox(height: 12),
-              if (s.lastAnswer != null) _AnswerStrip(state: s, l: l),
-              Row(
-                children: [
-                  Expanded(
-                    child: BigButton(
-                      height: kRowTarget,
-                      icon: Icons.replay,
-                      label: l('live.repeat'),
-                      onPressed: s.lastAnswer == null ? null : s.repeatAnswer,
+        // a blind user cannot aim at a button: a tap ANYWHERE does the main action (pause / listen again / stop
+        // talking / cancel); the real buttons below still win their own taps. With TalkBack on, the screen
+        // reader's double-tap and the voice commands do the same.
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            excludeFromSemantics: true,
+            onTap: showCallPanel ? null : s.mainAction,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (s.lastObstacle != null) _ObstacleBanner(text: s.lastObstacle!),
+                _StatusBanner(state: s, preview: preview, l: l),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: showCallPanel ? _CallPanel(state: s, l: l) : _VoiceButton(state: s, l: l),
+                ),
+                const SizedBox(height: 12),
+                if (s.lastAnswer != null) _AnswerStrip(state: s, l: l),
+                Row(
+                  children: [
+                    Expanded(
+                      child: BigButton(
+                        height: kRowTarget,
+                        icon: Icons.replay,
+                        label: l('live.repeat'),
+                        onPressed: s.lastAnswer == null ? null : s.repeatAnswer,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: BigButton(
-                      height: kRowTarget,
-                      icon: Icons.support_agent,
-                      label: l('call.speak'),
-                      hint: s.t('call.speakHint'),
-                      onPressed: call.phase == CallPhase.idle ? s.requestCall : null,
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: BigButton(
+                        height: kRowTarget,
+                        icon: Icons.support_agent,
+                        label: l('call.speak'),
+                        hint: s.t('call.speakHint'),
+                        onPressed: call.phase == CallPhase.idle ? s.requestCall : null,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              BigButton(
-                danger: true,
-                icon: Icons.stop_circle,
-                label: l('live.stop'),
-                onPressed: () async {
-                  if (await _confirm(s.t('live.stop'), s.t('live.stopConfirm'), s.t('live.stopYes'))) {
-                    await s.stopAssistance();
-                  }
-                },
-              ),
-            ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                BigButton(
+                  danger: true,
+                  icon: Icons.stop_circle,
+                  label: l('live.stop'),
+                  onPressed: () async {
+                    if (await _confirm(s.t('live.stop'), s.t('live.stopConfirm'), s.t('live.stopYes'))) {
+                      await s.stopAssistance();
+                    }
+                  },
+                ),
+              ],
+            ),
           );
     // what the screen reader may read aloud near the microphone: never mistaken for a question
     s.uiLabels
@@ -660,7 +668,7 @@ class _StatusBanner extends StatelessWidget {
     };
     final sub = switch (s.voice) {
       VoicePhase.thinking when s.lastHeard != null => s.t('voice.sub.heard', {'q': s.lastHeard}),
-      VoicePhase.listening || VoicePhase.hearing => s.t('voice.sub.listening'),
+      VoicePhase.listening || VoicePhase.hearing => s.guiding ? s.t('voice.sub.guiding') : s.t('voice.sub.listening'),
       VoicePhase.paused => s.t('voice.sub.paused'),
       VoicePhase.micDenied => s.t('voice.sub.micDenied'),
       VoicePhase.inCall => s.t('voice.sub.inCall'),

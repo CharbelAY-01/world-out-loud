@@ -62,6 +62,7 @@ class Answer {
     required this.abstained,
     required this.mode,
     required this.language,
+    this.navState,
   });
   final String id;
   final String text;
@@ -69,14 +70,24 @@ class Answer {
   final bool abstained;
   final String mode;
   final String language;
-  factory Answer.fromJson(Map<String, dynamic> j) => Answer(
-    id: (j['id'] ?? '') as String,
-    text: (j['text'] ?? '') as String,
-    spokenText: (j['spoken_text'] ?? j['text'] ?? '') as String,
-    abstained: (j['abstained'] ?? false) as bool,
-    mode: (j['mode'] ?? '') as String,
-    language: (j['language'] ?? 'en') as String,
-  );
+
+  /// Walking answers only: short state ("open", "blocked:chair", "door_closed", ...) for keep-checking mode.
+  final String? navState;
+  factory Answer.fromJson(Map<String, dynamic> j) {
+    String? nav;
+    for (final r in (j['reasons'] as List? ?? const [])) {
+      if (r is String && r.startsWith('nav_state:')) nav = r.substring('nav_state:'.length);
+    }
+    return Answer(
+      id: (j['id'] ?? '') as String,
+      text: (j['text'] ?? '') as String,
+      spokenText: (j['spoken_text'] ?? j['text'] ?? '') as String,
+      abstained: (j['abstained'] ?? false) as bool,
+      mode: (j['mode'] ?? '') as String,
+      language: (j['language'] ?? 'en') as String,
+      navState: nav,
+    );
+  }
 }
 
 class Deletion {
@@ -220,12 +231,13 @@ class Api {
     required bool voice,
     double? asrMs,
     String? asrModel,
+    bool guide = false,
   }) async => Answer.fromJson(
     await _json('POST', '/api/v1/questions', {
       'session_id': sessionId,
       'text': text,
       'language': language,
-      'input_mode': voice ? 'voice' : 'text',
+      'input_mode': guide ? 'guide' : (voice ? 'voice' : 'text'),
       if (voice) 'transcript_original': text,
       'asr_ms': asrMs,
       'asr_model': asrModel,

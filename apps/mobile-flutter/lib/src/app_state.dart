@@ -52,6 +52,8 @@ class AppState extends ChangeNotifier {
     this.echoTail = const Duration(milliseconds: 600),
     this.thinkingCueAfter = const Duration(seconds: 4),
     this.obstacleRepeatGap = const Duration(seconds: 3),
+    this.guideInterval = const Duration(seconds: 4),
+    this.guideDuration = const Duration(seconds: 60),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -63,7 +65,7 @@ class AppState extends ChangeNotifier {
   final Future<void> Function(bool on)? keepAwake;
   final Future<void> Function(Haptic kind)? haptic;
   final VadConfig vadConfig;
-  final Duration echoTail, thinkingCueAfter, obstacleRepeatGap;
+  final Duration echoTail, thinkingCueAfter, obstacleRepeatGap, guideInterval, guideDuration;
   final DateTime Function() _clock;
 
   // ------------------------------------------------------------------------ persisted
@@ -108,6 +110,15 @@ class AppState extends ChangeNotifier {
   final List<(DateTime, String)> _recentlySaid = [];
   Timer? _thinkingCue;
   Timer? _obstacleClear;
+
+  // keep-checking mode: after a walking answer the app re-checks the way and speaks only when it changes
+  bool guiding = false;
+  Timer? _guideTimer;
+  DateTime _guideUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _guideState;
+  String _guideQuestion = '';
+  bool _guideInFlight = false;
+  int guideChecks = 0;
 
   /// On-screen labels the screen reader may read aloud near the microphone (echo filter).
   final Set<String> uiLabels = {};
@@ -282,6 +293,7 @@ class AppState extends ChangeNotifier {
     final c = rtc;
     final sid = sessionId;
     _utteranceSeq++;
+    _stopGuiding();
     await _stopListening();
     await speaker.stop();
     await _teardownRtc(c);
@@ -509,6 +521,15 @@ class AppState extends ChangeNotifier {
       }
       lastHeard = text;
       final cmd = parseCommand(text);
+      if (guiding &&
+          !const {
+            VoiceCommand.repeat,
+            VoiceCommand.guide,
+            VoiceCommand.stopTalking,
+            VoiceCommand.stopGuide,
+          }.contains(cmd)) {
+        _stopGuiding();
+      }
       if (cmd != null) {
         await _command(cmd);
         return;
@@ -548,6 +569,70 @@ class AppState extends ChangeNotifier {
     if (seq != _utteranceSeq) return; // cancelled meanwhile
     lastAnswer = a;
     await _deliver(a);
+    _maybeStartGuiding(question, a);
+  }
+
+  // ------------------------------------------------------------------------ keep checking the way
+
+  void _maybeStartGuiding(String question, Answer a) {
+    final st = a.navState;
+    if (st == null || st == 'dark' || st == 'crossing' || !assistanceOn || inCall) return;
+    final already = guiding;
+    guiding = true;
+    _guideQuestion = question;
+    _guideState = st;
+    _guideUntil = _clock().add(guideDuration);
+    _guideTimer?.cancel();
+    _guideTimer = Timer.periodic(guideInterval, (_) => unawaited(_guideTick()));
+    notifyListeners();
+    if (!already) unawaited(_say(t('guide.started')));
+  }
+
+  void _stopGuiding({String? say}) {
+    if (!guiding) return;
+    guiding = false;
+    _guideTimer?.cancel();
+    _guideTimer = null;
+    notifyListeners();
+    if (say != null) announce(say, critical: true);
+  }
+
+  Future<void> _guideTick() async {
+    if (!guiding) return;
+    if (!assistanceOn || inCall || _userPaused || sessionId == null) {
+      _stopGuiding();
+      return;
+    }
+    if (_clock().isAfter(_guideUntil)) {
+      _stopGuiding(say: t('guide.ended'));
+      return;
+    }
+    if (_busy || _speaking || speaker.speaking || _guideInFlight) return; // the user comes first
+    _guideInFlight = true;
+    final seq = _utteranceSeq;
+    try {
+      final a = await api.ask(sessionId!, _guideQuestion, lang.code, voice: false, guide: true);
+      guideChecks++;
+      if (!guiding || seq != _utteranceSeq || _busy || _speaking) return;
+      final st = a.navState;
+      if (st == null || st == _guideState) return; // nothing new: stay quiet
+      _guideState = st;
+      lastAnswer = a;
+      if (st.startsWith('blocked') || st == 'close' || st == 'door_closed') {
+        await haptic?.call(Haptic.warning);
+      }
+      await _deliver(a);
+    } on ApiException {
+      // a missed check is not worth an announcement; the next tick tries again
+    } finally {
+      _guideInFlight = false;
+    }
+  }
+
+  Future<void> startGuiding() async {
+    if (!assistanceOn || sessionId == null) return;
+    _busy = false;
+    await _ask(t('guide.question'), _utteranceSeq);
   }
 
   /// Spoken once: by the app's TTS if "Speak answers" is on and a voice exists, otherwise announced for the
@@ -594,6 +679,16 @@ class AppState extends ChangeNotifier {
         await _say(t('obstacle.turnedOff'));
       case VoiceCommand.stopTalking:
         await speaker.stop();
+        _stopGuiding(say: guiding ? t('guide.stopped') : null);
+      case VoiceCommand.guide:
+        await startGuiding();
+      case VoiceCommand.stopGuide:
+        _busy = false;
+        if (guiding) {
+          _stopGuiding(say: t('guide.stopped'));
+        } else {
+          await _say(t('guide.notGuiding'));
+        }
     }
   }
 
@@ -620,6 +715,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> pauseListening() async {
+    _stopGuiding();
     _userPaused = true;
     _busy = false;
     await _stopListening();
@@ -727,6 +823,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _guideTimer?.cancel();
     _thinkingCue?.cancel();
     _obstacleClear?.cancel();
     unawaited(_stopListening());

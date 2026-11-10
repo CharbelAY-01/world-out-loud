@@ -23,6 +23,9 @@ class FakeServer {
   String heard = 'What does the sign say?';
   bool noiseOnly = false;
 
+  /// States returned by successive walking questions ("Can I pass?"), for keep-checking tests.
+  List<String> navStates = ['open'];
+
   late final MockClient client = MockClient((req) async {
     requests.add(req);
     if (down) throw const SocketException('unreachable');
@@ -54,6 +57,23 @@ class FakeServer {
     if (p == '/api/v1/questions' && req.method == 'POST') {
       final b = jsonDecode(req.body) as Map;
       final fr = b['language'] == 'fr';
+      if ('${b['text']}'.toLowerCase().contains('pass')) {
+        // a walking question: the next scripted state (the last one repeats)
+        final st = navStates.length > 1 ? navStates.removeAt(0) : navStates.first;
+        return http.Response(
+          jsonEncode({
+            'id': 'n${requests.length}',
+            'text': 'Walking answer: $st.',
+            'spoken_text': 'Walking answer: $st.',
+            'abstained': false,
+            'mode': 'guidance',
+            'language': b['language'],
+            'reasons': ['live_frame', 'nav_state:$st'],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
       return http.Response(
         jsonEncode({
           'id': 'a1',
@@ -102,6 +122,8 @@ class Harness {
     haptic: (k) async => haptics.add(k),
     echoTail: Duration.zero,
     thinkingCueAfter: const Duration(minutes: 5),
+    guideInterval: const Duration(milliseconds: 80),
+    guideDuration: const Duration(seconds: 3),
   );
 }
 
@@ -263,7 +285,7 @@ void main() {
     await startLive(tester, h);
     expect(
       h.speaker.spoken,
-      contains('Camera connected. I am listening: just ask your question. Say help to hear what you can say.'),
+      contains(startsWith('Camera connected. I am listening: just ask your question. Tap anywhere on the screen')),
     );
     expect(find.byType(TextField), findsNothing, reason: 'no typed questions');
     expect(find.text('Ask AI'), findsNothing);
@@ -346,6 +368,71 @@ void main() {
       await until(() => h.mic.running, what: 'microphone back on');
     });
     expect(h.state.voice, VoicePhase.listening);
+  });
+
+  testWidgets('a tap ANYWHERE on the screen pauses, and again resumes (no button to find)', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    final status = tester.getRect(find.text('Listening'));
+    await act(tester, () async {
+      await tester.tapAt(status.center); // the status banner, not the big button
+      await until(() => h.state.voice == VoicePhase.paused, what: 'paused');
+    });
+    expect(h.mic.running, isFalse);
+    await act(tester, () async {
+      await tester.tapAt(tester.getRect(find.text('Listening paused')).center);
+      await until(() => h.mic.running, what: 'listening again');
+    });
+    // the real buttons still do their own thing
+    await tester.tap(find.text('Stop assistance'));
+    await tester.pumpAndSettle();
+    expect(find.text('Stop assistance and end this session? The camera turns off and any call ends.'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(h.mic.running, isTrue);
+  });
+
+  testWidgets('keep checking: after a walking answer it re-checks and speaks ONLY when the way changes', (
+    tester,
+  ) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.server.navStates = ['open', 'open', 'open', 'blocked:chair', 'blocked:chair'];
+    await speak(tester, h, 'Can I pass?');
+    expect(h.speaker.spoken, contains('Walking answer: open.'));
+    expect(h.state.guiding, isTrue);
+    expect(h.speaker.spoken, contains(startsWith("I'll keep checking the way for a minute")));
+    await act(tester, () => until(() => h.speaker.spoken.contains('Walking answer: blocked:chair.'), what: 'change'));
+    expect(h.speaker.spoken.where((s) => s == 'Walking answer: open.'), hasLength(1), reason: 'no repeats');
+    expect(h.haptics, contains(Haptic.warning));
+    final checks = h.server.questions.where((r) => (jsonDecode(r.body) as Map)['input_mode'] == 'guide');
+    expect(checks.length, greaterThanOrEqualTo(3));
+    // "stop" ends it
+    await speak(tester, h, 'Stop');
+    expect(h.state.guiding, isFalse);
+    expect(h.speaker.spoken.last, 'I stopped checking the way.');
+    final n = h.server.questions.length;
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
+    expect(h.server.questions.length, n, reason: 'no more checks after stop');
+  });
+
+  testWidgets('keep checking ends by itself after its time and says so', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Can I pass?');
+    expect(h.state.guiding, isTrue);
+    await act(tester, () => until(() => !h.state.guiding, what: 'guiding ended'));
+    expect(h.speaker.spoken, contains('I stopped checking the way. Ask again whenever you like.'));
+  });
+
+  testWidgets('"keep checking" by voice starts it; pausing stops it', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Keep checking');
+    expect(h.state.guiding, isTrue);
+    expect((jsonDecode(h.server.questions.first.body) as Map)['text'], 'Can I pass?');
+    await speak(tester, h, 'Pause');
+    expect(h.state.guiding, isFalse);
   });
 
   testWidgets('a question that only contains a command word still goes to the AI', (tester) async {
