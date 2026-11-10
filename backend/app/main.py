@@ -140,6 +140,8 @@ def build_state(s: Settings) -> AppState:
         publish=bus.publish,
         obstacle_fps=s.obstacle_fps,
     )
+    answers = AnswerService(s, services, media.resolve)
+    answers.cpu_hold = (processor.hold, processor.release)
     return AppState(
         rtc=rtc,
         settings=s,
@@ -149,7 +151,7 @@ def build_state(s: Settings) -> AppState:
         bus=bus,
         processor=processor,
         streams=streams,
-        answers=AnswerService(s, services, media.resolve),
+        answers=answers,
         limiter=RateLimiter(),
         admin_password_hash=_admin_hash(s),
         started_at=time.time(),

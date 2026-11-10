@@ -28,8 +28,11 @@ Screenshots come from automated runs with Chromium's synthetic camera and synthe
   answer, Pause/Stop, accessible incoming-call dialog, spoken status (can be turned off for screen readers).
   See [docs/ux/BLIND_USER_JOURNEY.md](docs/ux/BLIND_USER_JOURNEY.md).
 * **NATIVE ANDROID APP (Flutter)** — installable `dist/WorldOutLoud.apk` built by
-  `scripts\windowsuild-android.ps1`; same server and protocol; trusts the laptop through the bundled public CA
-  (no certificate install on the phone). iOS project prepared, not built (needs a Mac). Real-phone test pending —
+  `scripts\windows\build-android.ps1`; same server and protocol; trusts the laptop through the bundled public CA
+  (no certificate install on the phone). **Hands-free:** after *Start assistance* the user just speaks (no Ask
+  button, no typing); noise and the app's own voice are ignored; spoken commands EN/FR; answers from the
+  loudspeaker. **Opt-in obstacle cue** (vibration + "Careful, something may be close ahead", never "safe").
+  Installed once on a Samsung (Android 16); full real-phone test pending; iOS prepared, not built (needs a Mac) —
   see [docs/setup/ANDROID_APP_SETUP.md](docs/setup/ANDROID_APP_SETUP.md).
 * **TRUSTED HTTPS on the LAN** — local development CA + SAN certificate (no browser warning once the CA is
   installed on the test phone); see [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).

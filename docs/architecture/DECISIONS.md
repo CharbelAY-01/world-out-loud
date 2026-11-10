@@ -79,3 +79,49 @@ so the app releases the call mic while recording a question (browser version onl
 Business logic is plain Dart behind interfaces (`RtcController`, `AppState`) and unit/widget tested; media
 behaviour needs the physical phone.
 
+## D-10 Hands-free voice mode in the native app (no Ask button)
+**Context.** On the first real-phone install the user asked (2026-11-10) for no "Ask" button and no typed
+question: "it will be always on the mic and he answers", like a voice assistant, while telling noise apart.
+**Options.** (a) wake word ("Hey …") — needs an on-device keyword model per language; (b) push-to-talk (the old
+design); (c) always-listening with on-device voice-activity detection and server-side noise rejection.
+**Decision.** (c). An energy VAD on the phone (minimum-statistics noise floor, 300 ms calibration, onset 120 ms,
+hang-over 750 ms, ≥ 350 ms of voiced audio, 12 s cap) sends only utterances, as in-memory WAV clips, to the
+laptop's faster-whisper; the server marks clips without speech or with known Whisper hallucinations as
+`noise_only`; the phone drops transcripts that repeat what the app or the screen reader just said; the
+microphone input is discarded while the app speaks (+ 600 ms tail). Short spoken commands are handled on the phone.
+During a helper call the listener releases the microphone before the call microphone opens.
+**Consequences.** Consent text changed (asked again via a new store key). Other people's speech near the user
+cannot be told apart from the user's (no speaker identification by design — it would be biometric) — documented,
+with *pause* as the remedy. More transcription requests (rate limit raised to 60/min per device). Real-room
+behaviour depends on the phone's echo canceller and AGC — MANUAL TEST REQUIRED.
+
+## D-11 Obstacle cue from optical-flow looming (not a depth model, not object detection)
+**Context.** Same request: "signal if I am moving toward an obstacle without asking".
+**Options.** (a) object detection boxes growing (misses walls, doors without a class, slow: detector runs on
+selected frames only); (b) monocular depth model (Depth-Anything-class) — too slow on the CPU-only laptop at
+several fps, and absolute scale is unreliable; (c) time-to-contact from optical-flow divergence (looming) on
+160×120 grey frames at 5 fps.
+**Decision.** (c), opt-in and off by default, with "may be" wording, two agreeing samples, 4 s cooldown, texture
+and shake gating, upper/middle rows only. Details and limits: [OBSTACLE_CUE.md](OBSTACLE_CUE.md).
+**Consequences.** Cheap (~2–4 ms/sample) and class-agnostic, but misses textureless surfaces and low obstacles and
+can fire falsely; it is presented as an extra attention signal, never as collision avoidance (the project specification:
+no safety claims). Accuracy while walking is unmeasured until the phone test.
+
+## D-12 Walking questions get careful guidance, not a refusal (policy change requested by the user)
+**Context.** 2026-11-10, first hands-free use: the user asked to be told whether they can pass what is in front
+of them and to stop getting "I'm not sure" / "I can't make that judgement" to "can I pass?" or "what can I do?".
+**Options.** (a) keep the refusal (useless to the user); (b) answer yes/no (violates the project specification: never claim a path
+is safe, no guaranteed navigation guidance); (c) describe the live view in walking terms and end with a careful,
+non-guaranteed suggestion.
+**Decision.** (c). Intent `navigate` replaces `safety`. The answer uses the live frame (≤ 3 s old): detections
+with a side and a rough distance (typical object height + phone field of view), the opt-in looming state, and the
+VLM asked for *facts only* in five fixed lines (Ahead / Left / Right / Way / Door). The app composes the sentence
+itself: "Careful: a chair straight ahead, about 1 meter away… The left side looks more open. Move slowly and check
+with your cane." Words such as safe / clear / "you can walk" are never produced (exhaustive test) and any VLM text
+containing them is dropped; "is it safe…?" starts with "I can only tell you what the camera shows"; street
+crossings add "I can't judge traffic or crossing lights".
+**Consequences.** Much more useful answers; residual risk that the VLM misses or invents an object — the
+answer always keeps the cane/guide dog primary and the wording at "looks". VLM enabled on the laptop CPU
+(Qwen3-VL-2B, bf16): 6.4–7.9 s per walking answer with background frame analysis paused during the question.
+A faster runtime on the Intel Arc iGPU (llama.cpp Vulkan / OpenVINO, larger Qwen3-VL 4B/8B) was prepared but
+needs the user's permission to download and run that external program.

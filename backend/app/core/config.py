@@ -87,6 +87,9 @@ class Settings(BaseSettings):
     vlm_model: str = "HuggingFaceTB/SmolVLM-256M-Instruct"
     vlm_timeout_s: float = 90.0
     vlm_max_new_tokens: int = 60
+    vlm_nav_max_new_tokens: int = 70  # five short "Ahead/Left/Right/Way/Door" lines
+    vlm_nav_image_side: int = 448
+    nav_live_max_age_s: float = 3.0  # a walking answer uses a live frame at most this old
     answer_timeout_s: float = 120.0
     preload_models: bool = False
     cpu_threads: int = 4
