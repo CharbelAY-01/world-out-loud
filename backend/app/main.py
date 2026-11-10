@@ -138,6 +138,7 @@ def build_state(s: Settings) -> AppState:
         on_frame=on_rtc_frame,
         on_phone_state=on_phone_state,
         publish=bus.publish,
+        obstacle_fps=s.obstacle_fps,
     )
     return AppState(
         rtc=rtc,

@@ -208,6 +208,9 @@ class TranscriptOut(BaseModel):
     duration_s: float
     asr_ms: float
     model: str
+    # True when the clip held no usable speech (silence, noise, a known Whisper hallucination): the
+    # hands-free phone app ignores it silently instead of asking a question
+    noise_only: bool = False
 
 
 class FeedbackIn(BaseModel):
