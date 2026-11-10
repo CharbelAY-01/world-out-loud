@@ -27,6 +27,10 @@ Screenshots come from automated runs with Chromium's synthetic camera and synthe
 * **BLIND-FIRST PHONE UX** — Start assistance, Ask AI (tap to start, tap to send), Speak to a person, Repeat last
   answer, Pause/Stop, accessible incoming-call dialog, spoken status (can be turned off for screen readers).
   See [docs/ux/BLIND_USER_JOURNEY.md](docs/ux/BLIND_USER_JOURNEY.md).
+* **NATIVE ANDROID APP (Flutter)** — installable `dist/WorldOutLoud.apk` built by
+  `scripts\windowsuild-android.ps1`; same server and protocol; trusts the laptop through the bundled public CA
+  (no certificate install on the phone). iOS project prepared, not built (needs a Mac). Real-phone test pending —
+  see [docs/setup/ANDROID_APP_SETUP.md](docs/setup/ANDROID_APP_SETUP.md).
 * **TRUSTED HTTPS on the LAN** — local development CA + SAN certificate (no browser warning once the CA is
   installed on the test phone); see [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 * **REMEMBER** — frame selection (blur incl. motion blur, darkness, pHash+SSIM novelty, text likelihood, OCR
@@ -149,7 +153,8 @@ SmolVLM / SmolVLM2 / Qwen3-VL (Apache-2.0, optional). Repository licence: pendin
 
 ## Repository layout
 ```
-apps/mobile-pwa      accessible camera PWA (EN/FR)        apps/dashboard     operator dashboard
+apps/mobile-flutter  native phone app (Flutter, Android)   apps/mobile-pwa    accessible web phone app (fallback)
+apps/dashboard       operator dashboard
 packages/ui          design tokens + primitives           packages/shared-types  typed API client
 backend/app          FastAPI app (api, auth, core, database, models, services/*, workers)
 backend/alembic      migrations                            backend/tests      pytest suites

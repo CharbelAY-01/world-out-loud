@@ -95,3 +95,13 @@ larger VLMs require a GPU and remain untested. This is a documented deviation, n
 | REQ-058 | Technology rationale, decisions, glossary, sequence diagrams | `docs/architecture/WHY_EACH_TECHNOLOGY.md`, `docs/architecture/DECISIONS.md` | review against code (paths corrected 2026-10-29) | — | VERIFIED (docs) |
 | REQ-059 | Blind user journey + manual device / accessibility matrices | `docs/ux/BLIND_USER_JOURNEY.md`, `docs/qa/WEBRTC_MANUAL_DEVICE_MATRIX.md`, `docs/qa/ACCESSIBILITY_MANUAL_REPORT.md` | documents | — | VERIFIED (docs); the tests themselves MANUAL TEST REQUIRED |
 | REQ-060 | Original professor scope preserved (regression) | — | backend 142 tests incl. real models; integrated EN/FR E2E; mobile + dashboard E2E | — | VERIFIED |
+
+## Native phone app (user request 2026-11-10: downloadable Android/iOS app, Flutter)
+| ID | Requirement | Implementation | Tests / evidence | UI location | Status |
+|---|---|---|---|---|---|
+| REQ-061 | Installable Android app (Flutter) talking to the same server | `apps/mobile-flutter/`, `scripts/windows/build-android.ps1` → `dist/WorldOutLoud.apk` | release APK built (aapt: package `org.worldoutloud.world_out_loud`, minSdk 24, targetSdk 36); `flutter analyze` 0 issues | phone | PARTIALLY VERIFIED (not yet installed on a phone) |
+| REQ-062 | WebRTC phone → server video + consented two-way call in the app | `lib/src/rtc/rtc_controller.dart`, `webrtc_media.dart` | `test/rtc_controller_test.dart` (14: offer without mic, mic only after Accept + active, decline, no-helper, mic denied, AI pause, fatal codes, reconnect, erase, stop) | phone | PARTIALLY VERIFIED (logic only; media MANUAL) |
+| REQ-063 | TLS trust without installing a CA on the phone; checks never disabled | `lib/src/net/api.dart::buildSecurityContext`, bundled `assets/certs/laptop-ca.pem` | `test/server_integration_test.dart` against live HTTPS backend: without CA → rejected; with CA → pair, session, WSS ready, ping/pong, question, erase; APK scanned: 0 private-key fragments | — | VERIFIED (laptop) / MANUAL on phone |
+| REQ-064 | Blind-first accessible screens in the app (EN/FR) | `lib/src/ui/screens.dart`, `l10n.dart` | `test/app_test.dart` (12: onboarding, pairing errors, French, answer spoken once, screen-reader mode, incoming call dialog, missed call, stop confirm, erase counts, mic denied, tap-target + contrast guidelines) | phone | PARTIALLY VERIFIED (TalkBack MANUAL) |
+| REQ-065 | iOS app | `apps/mobile-flutter/ios` (Info.plist permission texts) | not built (no Mac) | — | BLOCKED (needs macOS + Xcode) |
+

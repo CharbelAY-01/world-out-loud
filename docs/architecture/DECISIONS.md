@@ -67,3 +67,15 @@ have to run ourselves (e.g. coturn on a reachable host) — not provided, not cl
 ## D-8 Legacy MediaRecorder→HLS path kept as a fallback only
 Kept (with its tests) for browsers without `RTCPeerConnection`; the dashboard shows "fallback" when used. It is no
 longer the primary transport.
+
+## D-9 Native phone app: Flutter (Android first), PWA kept as fallback
+**Context.** The user asked (2026-11-10) for a downloadable Android/iOS app instead of a browser PWA.
+**Options.** React Native + Expo (reuses TypeScript), Flutter (user's choice), Capacitor wrapper of the PWA.
+**Decision.** Flutter 3.47 + `flutter_webrtc`, built locally (JDK 21 + Android SDK), Android APK sideloaded; iOS
+project kept ready but not built (no Mac / no paid Apple account; $99/year would break the zero-cost rule).
+**Consequences.** Same server protocol (no backend change). TLS trust via the bundled public CA instead of a
+CA installed in phone settings. Native Android cannot share the microphone between the call and the AI recorder,
+so the app releases the call mic while recording a question (browser version only disabled the track).
+Business logic is plain Dart behind interfaces (`RtcController`, `AppState`) and unit/widget tested; media
+behaviour needs the physical phone.
+

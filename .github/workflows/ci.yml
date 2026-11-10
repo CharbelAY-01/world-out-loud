@@ -63,6 +63,25 @@ jobs:
       - name: npm audit (production deps)
         run: npm audit --omit=dev || echo "::warning::npm audit reported advisories"
 
+  flutter:
+    # native phone app: static analysis + unit/widget tests (the live-server integration test skips itself)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/mobile-flutter
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter 3.47.9 (official repository, pinned tag)
+        run: |
+          git clone --depth 1 --branch 3.47.9 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter --disable-analytics && flutter --version
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed --line-length 120 lib test
+      - run: flutter analyze
+      - run: flutter test
+
   e2e:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
