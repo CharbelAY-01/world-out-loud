@@ -130,7 +130,7 @@ class AIServices:
                 vlm_loader if on.vlm_backend != "none" else None,
                 "Apache-2.0",
                 device="gpu (llama.cpp Vulkan)" if on.vlm_backend == "llamacpp" else dev,
-                retry_after_s=15.0 if on.vlm_backend == "llamacpp" else None,
+                retry_after_s=15.0 if on.vlm_backend == "llamacpp" else 30.0,
             )
         )
 

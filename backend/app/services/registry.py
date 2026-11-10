@@ -30,7 +30,7 @@ class ModelSlot:
     lock: threading.Lock = field(default_factory=threading.Lock)
     # a failed load is retried after this many seconds (None = never; used for an external GPU server that may
     # be started after the backend)
-    retry_after_s: float | None = None
+    retry_after_s: float | None = 30.0  # transient load failures (e.g. a lazy-import race) heal by themselves
     failed_at: float = 0.0
 
     def get(self) -> Any:
