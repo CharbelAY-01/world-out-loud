@@ -31,6 +31,7 @@ from app.models.orm import EmbeddingRecord, StreamSession
 from app.services.answering import AnswerService
 from app.services.container import AIServices
 from app.services.embeddings.vector_store import VectorStore
+from app.services.navigation import nearest_obstacle, obstacle_text
 from app.services.retention.service import cleanup_orphans, get_retention_hours, purge_expired
 from app.services.safety.proactive import ProactiveConfig, ProactiveEngine
 from app.services.streaming.manager import StreamManager
@@ -139,6 +140,11 @@ def build_state(s: Settings) -> AppState:
         on_phone_state=on_phone_state,
         publish=bus.publish,
         obstacle_fps=s.obstacle_fps,
+        proximity=lambda img: nearest_obstacle(services, img),
+        proximity_interval_s=s.obstacle_proximity_interval_s,
+        cue_text=obstacle_text,
+        cue_cooldown_s=s.obstacle_cooldown_s,
+        call_asr=lambda wav, lang: services.asr.get().transcribe(wav, lang).text,
     )
     answers = AnswerService(s, services, media.resolve)
     answers.cpu_hold = (processor.hold, processor.release)

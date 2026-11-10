@@ -108,7 +108,9 @@ class Settings(BaseSettings):
     rtc_max_message_bytes: int = 70_000
     rtc_reauth_s: float = 10.0  # re-check the token of open signaling sockets (revocation takes effect)
 
-    obstacle_fps: float = 5.0  # looming-cue samples per second while the phone user has it switched on
+    obstacle_fps: float = 10.0  # looming-cue samples per second while the phone user has it switched on
+    obstacle_proximity_interval_s: float = 1.0  # object-detector proximity check on the live frame
+    obstacle_cooldown_s: float = 2.5
     # --- proactive bonus ---
     proactive_cooldown_s: float = 45.0
     proactive_global_min_interval_s: float = 12.0
