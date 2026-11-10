@@ -20,6 +20,7 @@ from app.models.orm import Answer, AnswerEvidence, Feedback, ProcessingJob, Stre
 from app.models.orm import Query as QueryRow
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.query_parser import parse_query
+from app.services.speech.asr import is_noise_transcript
 from app.services.tts.phrases import t
 from app.state import AppState
 from app.workers.frame_processor import FrameTask
@@ -40,7 +41,7 @@ AUDIO_TYPES = (
 
 
 @router.post(
-    "/questions/transcribe", response_model=TranscriptOut, dependencies=[Depends(rate_limit("asr", 30, 60))]
+    "/questions/transcribe", response_model=TranscriptOut, dependencies=[Depends(rate_limit("asr", 60, 60))]
 )
 async def transcribe(
     audio: UploadFile = File(...),
@@ -73,8 +74,10 @@ async def transcribe(
     except Exception as exc:
         raise HTTPException(422, f"could not decode audio: {type(exc).__name__}") from exc
     st.services.asr.record(tr.elapsed_ms)
+    noise = bool(getattr(tr, "noise_only", False)) or is_noise_transcript(tr.text)
     return TranscriptOut(
-        text=tr.text,
+        text="" if noise else tr.text,
+        noise_only=noise,
         language=tr.language,
         language_probability=tr.language_probability,
         duration_s=tr.duration_s,

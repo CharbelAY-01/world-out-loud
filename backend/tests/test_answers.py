@@ -235,6 +235,41 @@ def test_transcribe_with_asr_double_and_validation(api: Api):
     assert r.status_code == 415
 
 
+def test_transcribe_marks_noise_and_whisper_hallucinations(api: Api):
+    """Hands-free mic: background noise often comes back as "Thank you." from Whisper - never a question."""
+    from app.state import get_state
+
+    _, dev = api.pair()
+    files = {"audio": ("q.wav", b"RIFF" + b"0" * 400, "audio/wav")}
+    asr = get_state().services.asr.get()
+    for heard in (
+        "Thank you.",
+        "[Music]",
+        " . ",
+        "Merci.",
+        "Sous-titres réalisés par la communauté d'Amara.org",
+    ):
+        asr.text = heard
+        r = api.c.post(
+            "/api/v1/questions/transcribe", headers=dev, files=files, data={"language": "en"}
+        ).json()
+        assert r["noise_only"] is True and r["text"] == "", heard
+    for real in ("What does the sign say?", "Que dit le panneau ?", "Oui"):
+        asr.text = real
+        r = api.c.post(
+            "/api/v1/questions/transcribe", headers=dev, files=files, data={"language": "fr"}
+        ).json()
+        assert r["noise_only"] is False and r["text"] == real
+
+
+def test_whisper_segment_rule():
+    from app.services.speech.asr import keep_segment
+
+    assert keep_segment(0.1, -0.3)
+    assert keep_segment(0.9, -0.2)  # confident words despite a high no-speech score: keep
+    assert not keep_segment(0.9, -1.4)
+
+
 def test_search_hybrid_by_text_and_object(api: Api):
     _, dev = api.pair()
     sid = api.session(dev)
