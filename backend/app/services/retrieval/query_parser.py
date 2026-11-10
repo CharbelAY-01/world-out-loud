@@ -148,7 +148,8 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
             r"comment (ca|vas|allez) ?(va|vous|tu)?|ca va|tu vas bien|vous allez bien|merci|qui es tu|"
             r"qui etes vous|tu es qui|comment tu t appelles|comment vous appelez vous|que sais tu faire|"
             r"qu est ce que tu (sais|peux) faire|raconte moi une blague|quelle heure est il|il est quelle heure|"
-            r"quel jour (sommes nous|on est|est on)|quelle est la date)\b"
+            r"quel jour (sommes nous|on est|est on)|quelle est la date|remercie|bye|goodbye|good bye|see you|"
+            r"see you next time|talk to you later|au revoir|a bientot|a plus tard|bonne nuit|bonne journee)\b"
         ),
     ),
     (
@@ -167,7 +168,10 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
             r"can i (cross|walk|go|move|continue|proceed|pass|get through|get past|get by|keep going|go on|go through|"
             r"go straight|go forward|walk forward|walk straight)|"
             r"(can|could|may) i pass|is it clear|clear to|(is|are) (it|this|that|the way|the path|the road|the street|"
-            r"the corridor|the hallway|the passage|the door|the doorway|the stairs)( ahead)? (clear|free|open|blocked)|"
+            r"the corridor|the hallway|the passage|the door|the doorway|the stairs)( ahead)? (clear|free|open|blocked|"
+            r"closed|shut|locked)|(is|are) (the |this |that )?doors? (open|closed|shut)|"
+            r"(la |cette )?portes? (est |sont )?(elle |il )?(ouverte|fermee|ouvertes|fermees|ouvert|ferme)|"
+            r"est ce que (la |cette )?porte est (ouverte|fermee)|"
             r"(path|way|road|street|route|corridor|hallway|passage) (is |ahead is )?(clear|free|open|blocked)|"
             r"(anything|something) in (my|the) way|in my way|obstacles?|will i (hit|bump|walk into|trip)|"
             r"am i going to (hit|bump|walk into|trip)|should i (go|walk|cross|turn|stop)|which way|"

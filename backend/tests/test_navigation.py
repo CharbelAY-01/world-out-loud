@@ -567,3 +567,41 @@ def test_open_question_goes_to_the_model_with_the_live_picture(api: Api) -> None
     a = api.ask(dev, sid, "What kind of place is this?")
     assert a["text"] == "It looks like an office with a desk and a window."
     assert vlm.calls[-1][2] == 1, "the live picture is sent"
+
+
+def test_french_never_speaks_a_leftover_english_noun() -> None:
+    """Live test 2026-11-10: "Devant vous : door, à moins d'un mètre"."""
+    facts = parse_vlm_nav("Ahead: door\nWay: open\nDoor: closed", "fr")
+    assert facts.ahead == ""
+    lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.9])], *PORTRAIT)
+    assert compose("fr", lay, facts=facts).startswith("Devant vous : une porte")
+
+
+@pytest.mark.parametrize(
+    "q,lang,intent",
+    [
+        ("Est-ce que la porte est ouverte ?", "fr", "navigate"),
+        ("Is the door closed?", "en", "navigate"),
+        ("D'accord, je vous remercie.", "fr", "chat"),
+        ("I'll see you next time.", "en", "chat"),
+        ("Au revoir", "fr", "chat"),
+    ],
+)
+def test_real_test_questions_route_correctly(q: str, lang: str, intent: str) -> None:
+    assert parse_query(q, lang).intent == intent
+
+
+def test_goodbye_gets_a_goodbye(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    a = api.ask(dev, sid, "Bye!")
+    assert a["mode"] == "chat" and a["text"].startswith("Goodbye!")
+
+
+def test_unanswered_describe_question_uses_the_live_picture(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _install_vlm(api, "A bed with a patterned cover is in front of you.")
+    _live(api, _portrait("blank_wall"))
+    a = api.ask(dev, sid, "Here, what do we have?")
+    assert a["text"] == "A bed with a patterned cover is in front of you."

@@ -438,7 +438,12 @@ OPEN_SYSTEM = {
 
 
 def _canned_chat_key(norm: str) -> str:
-    if re.search(r"thank|merci", norm):
+    if re.search(
+        r"\bbye|goodbye|see you|talk to you later|au revoir|bientot|bientôt|plus tard|bonne nuit|bonne journ",
+        norm,
+    ):
+        return "chat_bye"
+    if re.search(r"thank|merci|remercie", norm):
         return "chat_thanks"
     if re.search(
         r"who are you|what are you|your name|qui es|qui etes|tu es qui|t appelles|vous appelez", norm
@@ -513,7 +518,11 @@ class AnswerService:
             ans = self._try_vlm(pq, rr, ans, timings)
         # an open question the stored evidence cannot answer: ask the VLM with the live picture instead of
         # replying "I'm not sure" (still filtered: no safety claims, no identities)
-        if pq.intent == "general" and ans.abstained and self.services.vlm.status != "disabled":
+        if (
+            pq.intent in ("general", "describe", "find_object", "count")
+            and ans.abstained
+            and self.services.vlm.status != "disabled"
+        ):
             ans = self._open_question(pq, live, now, ans, timings)
         if contains_unsafe_claim(ans.text):  # defence in depth: never speak a safety claim
             ans = ComposedAnswer(
