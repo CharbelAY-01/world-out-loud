@@ -163,7 +163,7 @@ class QuestionIn(BaseModel):
     session_id: str
     text: str = Field(min_length=1, max_length=500)
     language: Language = "en"
-    input_mode: Literal["voice", "text"] = "text"
+    input_mode: Literal["voice", "text", "guide"] = "text"  # guide = automatic re-check while walking
     transcript_original: str | None = Field(default=None, max_length=500)
     asr_ms: float | None = None
     asr_model: str | None = None
