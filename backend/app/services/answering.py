@@ -616,6 +616,19 @@ class AnswerService:
         if facts is not None and not facts.usable:
             reasons.append("vlm_unusable")
             facts = None
+        # the user asked about a door but the general description left its state open: ask about the door only
+        if (
+            use_vlm
+            and re.search(r"\b(door|doors|porte|portes)\b", pq.text, re.I)
+            and (facts is None or facts.door not in ("open", "closed"))
+        ):
+            state = self._door_state(img, timings)
+            if state is not None:
+                facts = facts or VlmNavFacts()
+                facts.door = state
+                if not (facts.ahead or facts.left or facts.right):
+                    facts.ahead = t(lang, "nav_door_word")
+                reasons.append(f"door_check:{state}")
         text, nav_state = compose_navigation_state(
             lang,
             layout,
@@ -680,6 +693,24 @@ class AnswerService:
             0.5,
             ["open_question_vlm", "live_frame" if img is not None else "text_only"],
         )
+
+    def _door_state(self, img: np.ndarray, timings: dict[str, float]) -> str | None:
+        """Focused second look: is the door in the picture open or closed? ("open" | "closed" | None)."""
+        out = self._vlm_text(
+            "You look at a phone camera photo for a blind person. Answer with one word only.",
+            "Is the door in this photo open (you can see through the doorway into another space) or closed "
+            "(the door leaf fills the doorway)? Answer exactly one word: open, closed, or unclear.",
+            img,
+            timings,
+        )
+        if out is None:
+            return None
+        w = out.strip().lower()
+        if re.match(r"^(open|ouvert)", w):
+            return "open"
+        if re.match(r"^(closed|shut|ferm)", w):
+            return "closed"
+        return None
 
     def _vlm_text(
         self, system: str, question: str, img: np.ndarray | None, timings: dict[str, float]

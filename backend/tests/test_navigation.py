@@ -645,3 +645,16 @@ def test_a_model_claiming_the_way_is_free_is_replaced_by_a_walking_answer(api: A
     a = api.ask(dev, sid, "So what do you think about this place?")
     assert "You can move" not in a["text"] and not contains_unsafe_claim(a["text"])
     assert any(r in ("unsafe_claim_blocked", "vlm_rejected:unsafe_claim") for r in a["reasons"])
+
+
+def test_door_question_gets_a_focused_second_look(api: Api) -> None:
+    """Live test: right in front of a door the general description said "can't tell if the door is open"."""
+    _, dev = api.pair()
+    sid = api.session(dev, language="fr")
+    vlm = _install_vlm(api, "Ahead: a brown surface\nWay: cannot tell\nDoor: cannot tell", "closed")
+    _live(api, _portrait("blank_wall"))
+    api.fakes["detector"].override = [("door", 0.5, [0.2, 0.0, 0.8, 1.0])]
+    a = api.ask(dev, sid, "La porte est tout est-il ouverte ?", "fr")
+    assert a["intent"] == "navigate" and "door_check:closed" in a["reasons"]
+    assert "La porte devant vous semble fermée" in a["text"]
+    assert any("open (you can see through" in c[0] for c in vlm.calls)

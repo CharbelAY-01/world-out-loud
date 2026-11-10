@@ -172,6 +172,8 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
             r"closed|shut|locked)|(is|are) (the |this |that )?doors? (open|closed|shut)|"
             r"(la |cette )?portes? (est |sont )?(elle |il )?(ouverte|fermee|ouvertes|fermees|ouvert|ferme)|"
             r"est ce que (la |cette )?porte est (ouverte|fermee)|"
+            # mis-heard variants seen live ("la porte est tout est-il ouverte"): door + open/closed anywhere
+            r"portes?\b.{0,30}\b(ouvert|ouverte|ferme|fermee)|doors?\b.{0,30}\b(open|closed|shut)|"
             r"(path|way|road|street|route|corridor|hallway|passage) (is |ahead is )?(clear|free|open|blocked)|"
             r"(anything|something) in (my|the) way|in my way|obstacles?|will i (hit|bump|walk into|trip)|"
             # live test 2026-11-10: "Can I now move or I will hit something?", "can I open this door? follow up"
