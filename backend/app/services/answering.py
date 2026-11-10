@@ -1,7 +1,9 @@
 """ASK -> ANSWER: retrieval, grounded answer composition, optional VLM with fail-closed verification.
 
 Answer modes (logged on every answer):
-* ``refusal``  - identity / safety / emotion questions (policy answers, never model-generated)
+* ``refusal``  - identity / emotion questions (policy answers, never model-generated)
+* ``guidance`` - walking questions ("can I pass?", "what can I do?"): a careful description of the LIVE view
+  (detections + distances + VLM facts), never a yes/no guarantee (``app.services.navigation``)
 * ``evidence`` - deterministic, evidence-only composition from stored OCR spans and detections
 * ``vlm``      - VLM output that passed the groundedness verifier and safety filter
 """
@@ -9,13 +11,26 @@ Answer modes (logged on every answer):
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+
 from app.models.orm import Frame
+from app.services.image_processing.quality import measure
+from app.services.navigation import (
+    VLM_NAV_SYSTEM,
+    VlmNavFacts,
+    build_layout,
+    compose_navigation,
+    parse_vlm_nav,
+    vlm_nav_prompt,
+)
 from app.services.ocr.engine import reading_order
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.hybrid import Candidate, RetrievalResult, retrieve
@@ -105,9 +120,9 @@ def compose_evidence_answer(
         return ComposedAnswer(
             t(lang, "emotion"), "refusal", "policy", pq.intent, True, 1.0, ["emotion_request"]
         )
-    if pq.intent == "safety":
+    if pq.intent == "navigate":  # answered from the live view by AnswerService; without one, say so
         return ComposedAnswer(
-            t(lang, "safety"), "refusal", "policy", pq.intent, True, 1.0, ["safety_judgement"]
+            t(lang, "nav_no_view"), "guidance", "nav-v1", pq.intent, True, 0.0, ["no_live_view"]
         )
     if rr.latest is None:
         return ComposedAnswer(
@@ -393,9 +408,21 @@ class AnswerService:
         self.s = settings
         self.services = services
         self.media_resolve = media_resolve
+        # one VLM generation at a time (CPU); a walking question never waits behind another one
+        self._vlm_lock = threading.Lock()
+        # optional (hold(seconds), release()) of background frame analysis, so a walking question gets the CPU
+        self.cpu_hold: tuple[Any, Any] | None = None
 
     def answer(
-        self, db: Session, session_id: str, text: str, language: str, now: datetime
+        self,
+        db: Session,
+        session_id: str,
+        text: str,
+        language: str,
+        now: datetime,
+        *,
+        live: tuple[np.ndarray, datetime] | None = None,
+        looming_ahead: bool = False,
     ) -> tuple[ComposedAnswer, ParsedQuery, RetrievalResult, dict[str, float]]:
         timings: dict[str, float] = {}
         t0 = time.perf_counter()
@@ -412,7 +439,10 @@ class AnswerService:
             blur_threshold=self.s.blur_threshold,
         )
         timings["retrieval_ms"] = rr.timings.get("total_ms", 0.0)
-        ans = compose_evidence_answer(pq, rr, now, self.s.current_view_max_age_s)
+        if pq.intent == "navigate":
+            ans = self._navigate(pq, rr, live, looming_ahead, now, timings)
+        else:
+            ans = compose_evidence_answer(pq, rr, now, self.s.current_view_max_age_s)
         timings["compose_ms"] = (time.perf_counter() - t0) * 1000.0 - timings["retrieval_ms"]
 
         if ans.mode == "evidence" and pq.intent in VLM_INTENTS and self.services.vlm.status != "disabled":
@@ -430,6 +460,116 @@ class AnswerService:
             )
         timings["total_ms"] = (time.perf_counter() - t0) * 1000.0
         return ans, pq, rr, timings
+
+    # ------------------------------------------------------------------ walking questions
+    def _navigate(
+        self,
+        pq: ParsedQuery,
+        rr: RetrievalResult,
+        live: tuple[np.ndarray, datetime] | None,
+        looming_ahead: bool,
+        now: datetime,
+        timings: dict[str, float],
+    ) -> ComposedAnswer:
+        import cv2
+
+        lang = pq.language
+        img: np.ndarray | None = None
+        age = 0.0
+        reasons: list[str] = []
+        if live is not None and (now - live[1]).total_seconds() <= self.s.nav_live_max_age_s:
+            img, age = live[0], max(0.0, (now - live[1]).total_seconds())
+            reasons.append("live_frame")
+        elif rr.current_view is not None:
+            cand = next((c for c in rr.candidates if c.frame.id == rr.current_view.id), None)
+            rel = rr.current_view.path_enhanced or rr.current_view.path_original
+            if cand is not None and cand.age_s <= self.s.current_view_max_age_s and rel:
+                img = cv2.imread(str(self.media_resolve(rel)))
+                age = cand.age_s
+                reasons.append("stored_current_view")
+        if img is None:
+            return ComposedAnswer(
+                t(lang, "nav_no_view"), "guidance", "nav-v1", pq.intent, True, 0.0, ["no_live_view"]
+            )
+        h, w = img.shape[:2]
+        flags = measure(
+            img,
+            blur_threshold=self.s.blur_threshold,
+            dark_threshold=self.s.dark_threshold,
+            bright_threshold=self.s.bright_threshold,
+            min_contrast=self.s.min_contrast,
+        ).flags
+
+        use_vlm = self.services.vlm.status != "disabled"
+        dets: list[Any] = []
+        facts: VlmNavFacts | None = None
+        t0 = time.perf_counter()
+        if self.cpu_hold is not None:
+            self.cpu_hold[0](self.s.vlm_timeout_s)  # pause background analysis (bounded), resumed below
+        try:
+            with ThreadPoolExecutor(max_workers=2, thread_name_prefix="nav") as ex:
+                fdet = ex.submit(self.services.run_detection, img)
+                fvlm = ex.submit(self._vlm_nav_facts, img, lang, timings) if use_vlm else None
+                try:
+                    dets = fdet.result()[0]
+                except ModelUnavailable:
+                    reasons.append("detector_unavailable")
+                except Exception as exc:  # never fail the answer because of one model
+                    logger.exception("navigation detection failed")
+                    reasons.append(f"detector_error:{type(exc).__name__}")
+                if fvlm is not None:
+                    try:
+                        facts = fvlm.result()
+                    except Exception as exc:
+                        logger.exception("navigation VLM failed")
+                        reasons.append(f"vlm_error:{type(exc).__name__}")
+        finally:
+            if self.cpu_hold is not None:
+                self.cpu_hold[1]()
+        timings["nav_models_ms"] = (time.perf_counter() - t0) * 1000.0
+
+        kept = [(d.label, d.score, d.bbox) for d in dets if d.score >= OBJ_MIN.get(d.label, OBJ_MEDIUM)]
+        layout = build_layout(kept, w, h)
+        if facts is not None and not facts.usable:
+            reasons.append("vlm_unusable")
+            facts = None
+        text = compose_navigation(
+            lang,
+            layout,
+            facts=facts,
+            looming_ahead=looming_ahead,
+            quality_flags=flags,
+            asks_safety=pq.asks_safety,
+            crossing=pq.crossing,
+            age_s=age,
+        )
+        if looming_ahead:
+            reasons.append("looming_ahead")
+        model = "nav-v1+" + (self.services.vlm.model_id if facts is not None else "detections")
+        reasons += [f"objects:{len(kept)}", "vlm_facts" if facts is not None else "no_vlm_facts"]
+        return ComposedAnswer(
+            text, "guidance", model, pq.intent, False, 0.5 if facts is not None else 0.35, reasons
+        )
+
+    def _vlm_nav_facts(self, img: np.ndarray, lang: str, timings: dict[str, float]) -> VlmNavFacts | None:
+        if not self._vlm_lock.acquire(timeout=0.3):  # busy with another question: answer from detections
+            return None
+        try:
+            vlm = self.services.vlm.get()
+            out = vlm.generate(
+                VLM_NAV_SYSTEM,
+                vlm_nav_prompt(lang),
+                [img],
+                max_new_tokens=self.s.vlm_nav_max_new_tokens,
+                max_side=self.s.vlm_nav_image_side,
+            )
+        except ModelUnavailable:
+            return None
+        finally:
+            self._vlm_lock.release()
+        self.services.vlm.record(out.elapsed_ms)
+        timings["vlm_ms"] = out.elapsed_ms
+        return parse_vlm_nav(out.text, lang)
 
     def _try_vlm(
         self, pq: ParsedQuery, rr: RetrievalResult, fallback: ComposedAnswer, timings: dict[str, float]
@@ -452,6 +592,9 @@ class AnswerService:
                     images.append(img)
         if not images:
             return fallback
+        if not self._vlm_lock.acquire(timeout=self.s.vlm_timeout_s):
+            fallback.reasons.append("vlm_busy")
+            return fallback
         try:
             vlm = self.services.vlm.get()
             system = SYSTEM_PROMPT.format(
@@ -467,6 +610,8 @@ class AnswerService:
             logger.exception("VLM failed")
             fallback.reasons.append(f"vlm_error:{type(exc).__name__}")
             return fallback
+        finally:
+            self._vlm_lock.release()
         ocr_texts = [s.text for c in cands for s in c.frame.ocr_spans]
         ver = verify_vlm_answer(out.text, ocr_texts, pq.language)
         if not ver.ok:

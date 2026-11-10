@@ -89,7 +89,7 @@ async def transcribe(
 def _ensure_current_view(st: AppState, session_id: str, text: str, language: str) -> bool:
     """If the question is about *now* and no stored frame is fresh, analyse the latest live frame."""
     pq = parse_query(text, language)
-    if pq.temporal != "now":
+    if pq.temporal != "now" or pq.intent == "navigate":  # walking questions read the live frame directly
         return False
     latest = st.rtc.latest_frame(session_id) or st.streams.latest_frame(session_id)
     if latest is None:
@@ -128,10 +128,17 @@ def _answer_sync(st: AppState, body: QuestionIn) -> str:
     st.bus.publish("answer_stage", session_id=body.session_id, query_id=qid, stage="retrieving")
     on_demand = _ensure_current_view(st, body.session_id, body.text, body.language)
     st.bus.publish("answer_stage", session_id=body.session_id, query_id=qid, stage="answering")
+    latest = st.rtc.latest_frame(body.session_id) or st.streams.latest_frame(body.session_id)
     with db_session() as db:
-        live = st.streams.get(body.session_id) is not None
+        live = st.streams.get(body.session_id) is not None or latest is not None
         ans, pq, rr, timings = st.answers.answer(
-            db, body.session_id, body.text, body.language, datetime.now(UTC)
+            db,
+            body.session_id,
+            body.text,
+            body.language,
+            datetime.now(UTC),
+            live=latest,
+            looming_ahead=st.rtc.looming_ahead(body.session_id),
         )
         q_row = db.get(QueryRow, qid)
         assert q_row is not None

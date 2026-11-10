@@ -1,0 +1,372 @@
+"""Walking questions ("can I pass?", "what can I do?"): live-frame guidance, never a safety guarantee."""
+
+from __future__ import annotations
+
+import itertools
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from app.services.navigation import (
+    NavLayout,
+    VlmNavFacts,
+    build_layout,
+    compose_navigation,
+    estimate_distance_m,
+    parse_vlm_nav,
+    side_of,
+)
+from app.services.registry import ModelSlot
+from app.services.retrieval.query_parser import parse_query
+from app.services.safety.policy import contains_unsafe_claim
+from app.services.vlm.adapter import VlmOutput
+from tests.conftest import Api, scene_image
+
+PORTRAIT = (720, 1280)  # phone held upright
+
+
+def compose(lang: str = "en", layout: NavLayout | None = None, **kw: Any) -> str:
+    args: dict[str, Any] = dict(
+        facts=None, looming_ahead=False, quality_flags=[], asks_safety=False, crossing=False, age_s=0.2
+    )
+    args.update(kw)
+    return compose_navigation(lang, layout or NavLayout(), **args)
+
+
+# ------------------------------------------------------------------ parsing the question
+
+
+@pytest.mark.parametrize(
+    "q,lang,safety,crossing",
+    [
+        ("Can I pass?", "en", False, False),
+        ("Can I walk straight ahead?", "en", False, False),
+        ("What can I do?", "en", False, False),
+        ("Which way should I go?", "en", False, False),
+        ("Is there anything in my way?", "en", False, False),
+        ("Is the way blocked?", "en", False, False),
+        ("Can I get through this door?", "en", False, False),
+        ("Is it safe to cross the street?", "en", True, True),
+        ("Est-ce que je peux passer ?", "fr", False, False),
+        ("Je peux avancer ?", "fr", False, False),
+        ("Par où je dois aller ?", "fr", False, False),
+        ("Qu'est-ce que je peux faire ?", "fr", False, False),
+        ("Le chemin est-il libre ?", "fr", False, False),
+        ("Est-ce que je peux traverser la rue ?", "fr", False, True),
+        ("C'est dangereux ?", "fr", True, False),
+    ],
+)
+def test_walking_questions_are_navigation_about_now(q: str, lang: str, safety: bool, crossing: bool) -> None:
+    pq = parse_query(q, lang)
+    assert (pq.intent, pq.temporal, pq.asks_safety, pq.crossing) == ("navigate", "now", safety, crossing)
+
+
+@pytest.mark.parametrize(
+    "q,intent",
+    [
+        ("What does the sign say?", "read_text"),
+        ("Is there a door?", "find_object"),
+        ("What's in front of me?", "describe"),
+    ],
+)
+def test_other_questions_unchanged(q: str, intent: str) -> None:
+    assert parse_query(q, "en").intent == intent
+
+
+# ------------------------------------------------------------------ geometry
+
+
+def test_side_of_bands() -> None:
+    assert side_of([0.40, 0.2, 0.60, 0.9]) == "ahead"
+    assert side_of([0.02, 0.2, 0.25, 0.9]) == "left"
+    assert side_of([0.75, 0.2, 0.98, 0.9]) == "right"
+    assert side_of([0.20, 0.2, 0.80, 0.9]) == "ahead", "a wide object across the middle is ahead"
+
+
+def test_distance_from_typical_height() -> None:
+    # a person filling half the height of a portrait frame: 1.7 / (2 tan(34.5 deg) * 0.5) ~ 2.5 m
+    d = estimate_distance_m("person", [0.4, 0.25, 0.6, 0.75], *PORTRAIT)
+    assert d == pytest.approx(2.47, abs=0.1)
+    assert estimate_distance_m("person", [0.4, 0.4, 0.6, 0.6], *PORTRAIT) > d, "smaller box -> farther"
+    assert estimate_distance_m("bottle", [0.4, 0.4, 0.6, 0.6], *PORTRAIT) is None, "no typical height"
+
+
+def test_layout_blocked_ahead_and_open_side() -> None:
+    lay = build_layout(
+        [("chair", 0.9, [0.35, 0.35, 0.65, 0.95]), ("table", 0.8, [0.75, 0.5, 0.99, 0.8])], *PORTRAIT
+    )
+    assert lay.blocked_ahead is not None and lay.blocked_ahead.label == "chair"
+    assert lay.side_is_open("left") and not lay.side_is_open("right")
+
+
+def test_object_cut_by_the_bottom_edge_counts_as_close() -> None:
+    lay = build_layout([("table", 0.8, [0.2, 0.55, 0.8, 1.0])], *PORTRAIT)
+    assert lay.blocked_ahead is not None
+
+
+# ------------------------------------------------------------------ VLM facts
+
+
+def test_parse_vlm_lines_and_bullets() -> None:
+    f = parse_vlm_nav(
+        "- Ahead: a door, a few steps away\n- Left: a wall.\nRight: nothing\nWay: Partly blocked\nDoor: no door"
+    )
+    assert (f.ahead, f.left, f.right, f.way, f.door) == (
+        "a door, a few steps away",
+        "a wall",
+        "",
+        "partly",
+        "none",
+    )
+
+
+def test_parse_vlm_drops_unsafe_free_text_and_garbage() -> None:
+    f = parse_vlm_nav("Ahead: the path is clear, you can walk\nLeft: nothing visible\nWay: open\nDoor: open")
+    assert f.ahead == "" and f.left == "" and f.way == "open" and f.door == "open"
+    assert not parse_vlm_nav("I think it is a nice room.").usable
+
+
+def test_french_answer_never_speaks_english_vlm_text() -> None:
+    """Regression (live run 2026-11-10): "Devant vous : the door is closed" - the VLM ignored "in French"."""
+    f = parse_vlm_nav(
+        "Ahead: the door is closed\nLeft: a wall\nRight: rien\nWay: blocked\nDoor: closed", "fr"
+    )
+    assert f.ahead == "" and f.left == "" and f.way == "blocked" and f.door == "closed"
+    lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
+    a = compose("fr", lay, facts=f)
+    assert a.startswith("Devant vous : une porte, à environ 2,5 mètres.") and "the door" not in a
+
+
+def test_bare_label_from_the_vlm_gets_an_article() -> None:
+    a = compose("en", NavLayout(), facts=parse_vlm_nav("Ahead: door\nWay: cannot tell"))
+    assert a.startswith("Ahead: a door.")
+
+
+def test_parse_vlm_french_values() -> None:
+    f = parse_vlm_nav("Ahead: une porte, à quelques pas\nLeft: un mur\nRight: rien\nWay: open\nDoor: closed")
+    assert (f.ahead, f.left, f.right, f.way, f.door) == (
+        "une porte, à quelques pas",
+        "un mur",
+        "",
+        "open",
+        "closed",
+    )
+
+
+# ------------------------------------------------------------------ composed answers
+
+
+def test_blocked_ahead_says_careful_with_distance_and_the_more_open_side() -> None:
+    lay = build_layout(
+        [("chair", 0.9, [0.35, 0.35, 0.65, 0.95]), ("table", 0.8, [0.75, 0.5, 0.99, 0.8])], *PORTRAIT
+    )
+    a = compose("en", lay)
+    assert a.startswith("Careful: a chair straight ahead, about 1 meter away.")
+    assert "On your right: a table" in a
+    assert "The left side looks more open. Move slowly and check with your cane." in a
+    fr = compose("fr", lay)
+    assert fr.startswith("Attention : une chaise juste devant vous, à environ 1 mètre.")
+    assert "Le côté gauche semble plus dégagé" in fr
+
+
+def test_vlm_facts_with_measured_distance_replacing_the_vague_one() -> None:
+    lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
+    facts = parse_vlm_nav(
+        "Ahead: a door, a few steps away\nLeft: a wall\nRight: nothing\nWay: open\nDoor: open"
+    )
+    a = compose("en", lay, facts=facts)
+    assert a == (
+        "Ahead: a door, about 2.5 meters away. On your left: a wall. The door looks open. "
+        "The way ahead looks open in the camera view. Walk slowly and keep using your cane."
+    )
+
+
+def test_closed_door_ahead_never_says_the_way_looks_open() -> None:
+    """Regression (live run 2026-11-10): "The door looks closed. The way ahead looks open" contradicted itself."""
+    lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
+    facts = parse_vlm_nav("Ahead: door\nLeft: nothing\nRight: nothing\nWay: open\nDoor: closed")
+    a = compose("en", lay, facts=facts)
+    assert "looks open" not in a
+    assert a.endswith("The door ahead looks closed. To go through, move slowly and reach forward to find it.")
+    fr = compose("fr", lay, facts=facts)
+    assert "semble ouvert" not in fr and "La porte devant vous semble fermée." in fr
+    # a closed door on the SIDE does not block the way ahead
+    side = build_layout([("door", 0.5, [0.75, 0.1, 0.95, 0.7])], *PORTRAIT)
+    a2 = compose("en", side, facts=parse_vlm_nav("Ahead: a corridor\nRight: a door\nWay: open\nDoor: closed"))
+    assert "The door looks closed." in a2 and "The way ahead looks open in the camera view." in a2
+
+
+def test_without_any_model_it_still_answers_and_states_the_limit() -> None:
+    a = compose("en", NavLayout())
+    assert a.startswith(
+        "I don't see anything large straight ahead, but I can miss walls, glass and low objects."
+    )
+    assert "I'm not sure" not in a
+
+
+def test_looming_alone_says_something_seems_very_close() -> None:
+    assert compose("en", NavLayout(), looming_ahead=True).startswith(
+        "Careful: something seems very close ahead."
+    )
+
+
+def test_crossing_never_judges_traffic_even_in_the_dark() -> None:
+    a = compose("en", NavLayout(), crossing=True, asks_safety=True, quality_flags=["dark"])
+    assert a.startswith("I can only tell you what the camera shows.")
+    assert "I can't judge traffic or crossing lights." in a
+
+
+def test_no_composed_answer_ever_contains_a_safety_claim() -> None:
+    """Exhaustive over layouts x VLM verdicts x flags x languages."""
+    layouts = [
+        NavLayout(),
+        build_layout([("chair", 0.9, [0.35, 0.35, 0.65, 0.95])], *PORTRAIT),
+        build_layout(
+            [("person", 0.9, [0.05, 0.3, 0.25, 0.9]), ("car", 0.9, [0.7, 0.4, 0.99, 0.7])], *PORTRAIT
+        ),
+        build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT),
+    ]
+    facts = [
+        None,
+        VlmNavFacts(ahead="a corridor", way="open", door="none"),
+        VlmNavFacts(ahead="a wall", left="a plant", way="blocked"),
+        VlmNavFacts(ahead="a door", way="partly", door="closed"),
+    ]
+    for lang, lay, f, loom, flags, safety, cross in itertools.product(
+        ["en", "fr"], layouts, facts, [False, True], [[], ["dark"], ["blurry"]], [False, True], [False, True]
+    ):
+        a = compose(
+            lang, lay, facts=f, looming_ahead=loom, quality_flags=flags, asks_safety=safety, crossing=cross
+        )
+        assert a and not contains_unsafe_claim(a), a
+        assert len(a) < 480, a  # the worst case stacks every warning; typical answers are ~150-250 chars
+
+
+# ------------------------------------------------------------------ through the API
+
+
+class FakeVlm:
+    model_id = "fake-vlm"
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        self.calls: list[tuple[str, int | None]] = []
+
+    def generate(self, system: str, user_text: str, images_bgr: list[Any], **kw: Any) -> VlmOutput:
+        self.calls.append((user_text, kw.get("max_new_tokens")))
+        return VlmOutput(text=self.text, elapsed_ms=5.0, model=self.model_id)
+
+
+def _install_vlm(api: Api, text: str) -> FakeVlm:
+    fake = FakeVlm(text)
+    slot = ModelSlot("vlm", fake.model_id, lambda: fake, "test-double")
+    api.st.services.registry.register(slot)
+    api.st.services.vlm = slot
+    return fake
+
+
+def _live(api: Api, img: Any) -> None:
+    api.st.rtc.latest_frame = lambda sid: (img, datetime.now(UTC))  # type: ignore[method-assign]
+
+
+def _portrait(scene: str) -> Any:
+    """Frames from a phone held upright are portrait (720x1280); the synthetic scenes are landscape."""
+    import cv2
+
+    return cv2.rotate(scene_image(scene), cv2.ROTATE_90_CLOCKWISE)
+
+
+def test_can_i_pass_uses_the_live_frame_detections_and_answers(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _live(api, _portrait("blank_wall"))
+    api.fakes["detector"].override = [("chair", 0.9, [0.35, 0.35, 0.65, 0.95])]
+    a = api.ask(dev, sid, "Can I pass?")
+    assert a["mode"] == "guidance" and a["intent"] == "navigate" and not a["abstained"]
+    assert a["text"].startswith("Careful: a chair straight ahead")
+    assert not contains_unsafe_claim(a["text"])
+
+
+def test_vlm_facts_are_used_for_walking_questions_in_french(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev, language="fr")
+    vlm = _install_vlm(api, "Ahead: un couloir\nLeft: une plante\nRight: rien\nWay: open\nDoor: no door")
+    _live(api, scene_image("blank_wall"))
+    api.fakes["detector"].override = []
+    a = api.ask(dev, sid, "Est-ce que je peux avancer ?", "fr")
+    assert a["mode"] == "guidance" and "fake-vlm" in a["model"]
+    assert a["text"].startswith("Devant vous : un couloir. À votre gauche : une plante.")
+    assert "Le passage devant semble ouvert sur l'image" in a["text"]
+    assert vlm.calls and "in French" in vlm.calls[0][0]
+
+
+def test_a_vlm_that_claims_safety_is_never_spoken(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _install_vlm(
+        api, "Ahead: the way is clear and safe\nLeft: nothing\nRight: nothing\nWay: open\nDoor: no door"
+    )
+    _live(api, scene_image("blank_wall"))
+    api.fakes["detector"].override = []
+    a = api.ask(dev, sid, "Is it safe to walk forward?")
+    assert a["text"].startswith("I can only tell you what the camera shows.")
+    assert not contains_unsafe_claim(a["text"]) and "clear" not in a["text"].lower()
+
+
+def test_background_analysis_is_paused_during_a_walking_question_and_resumed(api: Api) -> None:
+    calls: list[str] = []
+    proc = api.st.processor
+    orig = (proc.hold, proc.release)
+    api.st.answers.cpu_hold = (
+        lambda s: (calls.append(f"hold:{s:g}"), orig[0](s)),
+        lambda: (calls.append("release"), orig[1]()),
+    )
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _live(api, _portrait("blank_wall"))
+    api.fakes["detector"].override = []
+    api.ask(dev, sid, "Can I pass?")
+    assert calls == [f"hold:{api.st.settings.vlm_timeout_s:g}", "release"]
+    assert proc._hold_until == 0.0
+
+
+def test_held_processor_drops_sampled_frames_but_runs_on_demand_ones(api: Api) -> None:
+    import threading
+
+    from app.workers.frame_processor import FrameTask
+
+    proc = api.st.processor
+    _, dev = api.pair()
+    sid = api.session(dev)
+    proc.hold(30)
+    try:
+        before = proc._stats(sid).dropped
+        proc.submit(FrameTask(sid, scene_image("exit_sign"), datetime.now(UTC), source="rtc"))
+        done = threading.Event()
+        t = FrameTask(
+            sid, scene_image("push_door"), datetime.now(UTC), source="on_demand", force_keep=True, done=done
+        )
+        proc.submit(t)
+        assert done.wait(30), "an explicit on-demand frame is still analysed during a hold"
+        assert proc._stats(sid).dropped == before + 1
+    finally:
+        proc.release()
+
+
+def test_without_a_live_view_it_says_how_to_fix_it(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    a = api.ask(dev, sid, "Can I pass?")
+    assert a["mode"] == "guidance" and a["abstained"]
+    assert a["text"].startswith("I can't see right now. Hold the phone upright")
+
+
+def test_a_recent_stored_frame_is_used_when_no_live_frame(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    api.upload(dev, sid, scene_image("push_door"))
+    a = api.ask(dev, sid, "Which way should I go?")
+    assert a["mode"] == "guidance" and not a["abstained"]
+    assert "stored_current_view" in a.get("reasons", []) or a["text"]
+    assert not contains_unsafe_claim(a["text"])

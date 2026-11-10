@@ -109,6 +109,7 @@ class ObstacleDetector:
         self.skipped = 0
         self.cues = 0
         self.last: dict[str, BandReading] | None = None
+        self.last_t = -1e9  # time (same clock as update()) of the reading in ``last``
 
     def reset(self) -> None:
         with self._lock:
@@ -129,6 +130,7 @@ class ObstacleDetector:
             self.samples += 1
             bands = expansion_by_band(prev, cur, dt, self.cfg)
             self.last = bands
+            self.last_t = t
             if bands is None:
                 self.skipped += 1
                 self._streak = dict.fromkeys(BANDS, 0)

@@ -10,7 +10,7 @@ from typing import Literal
 from app.core.text import normalize, tokens
 
 Intent = Literal[
-    "read_text", "find_object", "count", "describe", "identity", "safety", "emotion", "attribute", "general"
+    "read_text", "find_object", "count", "describe", "identity", "navigate", "emotion", "attribute", "general"
 ]
 Temporal = Literal["now", "past", "recent"]
 
@@ -136,14 +136,29 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
         ),
     ),
     (
-        "safety",
+        # walking questions: answered from the LIVE frame with a careful description, never a yes/no guarantee
+        "navigate",
         re.compile(
-            r"\b(safe|safely|danger|dangerous|can i (cross|walk|go|move|continue|proceed)|is it clear|clear to|"
-            r"(path|way|road|street|route|corridor|hallway) (is |ahead is )?(clear|free|open)|"
-            r"anything in my way|obstacles?|should i (go|walk|cross)|"
-            r"sur pour|sans danger|securi|puis je (traverser|passer|avancer|marcher|continuer)|"
-            r"peut on traverser|est ce que je peux (traverser|passer|avancer|marcher)|"
-            r"(chemin|voie|route|passage) (est )?(il |elle )?(libre|degage)|obstacles?|dois je (traverser|avancer))\b"
+            r"\b(safe|safely|unsafe|danger|dangerous|"
+            r"can i (cross|walk|go|move|continue|proceed|pass|get through|get past|get by|keep going|go on|go through|"
+            r"go straight|go forward|walk forward|walk straight)|"
+            r"(can|could|may) i pass|is it clear|clear to|(is|are) (it|this|that|the way|the path|the road|the street|"
+            r"the corridor|the hallway|the passage|the door|the doorway|the stairs)( ahead)? (clear|free|open|blocked)|"
+            r"(path|way|road|street|route|corridor|hallway|passage) (is |ahead is )?(clear|free|open|blocked)|"
+            r"(anything|something) in (my|the) way|in my way|obstacles?|will i (hit|bump|walk into|trip)|"
+            r"am i going to (hit|bump|walk into|trip)|should i (go|walk|cross|turn|stop)|which way|"
+            r"where (should|can|do|could) i (go|walk|turn|pass)|what (should|can|could) i do|what do i do|"
+            r"how (do|can|could) i (get|go) (to|past|through|around|out)|guide me|help me (walk|get|go|pass|cross|move)|"
+            r"is there (a way|room|space) to (pass|get|go)|"
+            r"sans danger|dangereu\w*|securi\w*|c est sur|est ce sur|"
+            r"(est ce que je peux|je peux|puis je|peut on|on peut|est ce qu on peut) (traverser|passer|avancer|marcher|"
+            r"continuer|aller tout droit|y aller|aller devant|avancer tout droit)|"
+            r"(chemin|voie|route|passage|couloir|rue) (est )?(il |elle )?(libre|degage|bloque|ouvert)|"
+            r"quelque chose (devant moi|sur mon chemin|qui bloque)|sur mon chemin|par ou|"
+            r"ou (est ce que je dois|est ce que je peux|dois je|je dois|je peux|puis je) (aller|passer|tourner|marcher)|"
+            r"qu est ce que je (peux|dois) faire|que (puis|dois) je faire|je fais quoi|"
+            r"comment (je peux |puis je |est ce que je peux )?(passer|sortir|aller|avancer)|guide moi|"
+            r"aide moi a (passer|traverser|marcher|avancer)|dois je (traverser|avancer|tourner))\b"
         ),
     ),
     (
@@ -258,6 +273,19 @@ class ParsedQuery:
     keywords: list[str] = field(default_factory=list)
     seconds_ago: float | None = None  # explicit "N minutes ago"
     just_passed: bool = False
+    asks_safety: bool = (
+        False  # "is it safe ...?" - the answer says it can only describe what the camera shows
+    )
+    crossing: bool = False  # street/road crossing: traffic and lights are never judged
+
+
+_ASKS_SAFETY = re.compile(
+    r"\b(safe|safely|unsafe|danger|dangerous|dangereu\w*|securi\w*|sans danger|c est sur|est ce sur)\b"
+)
+_CROSSING = re.compile(
+    r"\b(cross|crossing|crosswalk|zebra|traffic light|traverser|traversee|passage pieton|passage cloute|feu rouge|"
+    r"feu vert|feux)\b"
+)
 
 
 def _is_object_word(word: str) -> bool:
@@ -306,7 +334,9 @@ def parse_query(text: str, language: str) -> ParsedQuery:
         seconds_ago = 60.0
 
     temporal: Temporal
-    if just_passed or seconds_ago is not None or _PAST.search(norm):
+    if intent == "navigate":
+        temporal = "now"  # walking questions are always about the live view, never about memory
+    elif just_passed or seconds_ago is not None or _PAST.search(norm):
         temporal = "past"
     elif intent == "describe" or _NOW.search(norm):
         temporal = "now"
@@ -321,4 +351,6 @@ def parse_query(text: str, language: str) -> ParsedQuery:
         keywords=[k for k in tokens(text) if k not in _INTENT_WORDS],
         seconds_ago=seconds_ago,
         just_passed=just_passed,
+        asks_safety=bool(_ASKS_SAFETY.search(norm)),
+        crossing=intent == "navigate" and bool(_CROSSING.search(norm)),
     )

@@ -38,7 +38,7 @@ def test_fuzzy_contains_tolerates_ocr_noise():
         ("Is there a door?", "en", "find_object", "recent"),
         ("How many chairs are there?", "en", "count", "recent"),
         ("Who is standing in front of me?", "en", "identity", "now"),
-        ("Is it safe to cross?", "en", "safety", "recent"),
+        ("Is it safe to cross?", "en", "navigate", "now"),
         ("Is she happy?", "en", "emotion", "recent"),
         ("What colour is the door?", "en", "attribute", "recent"),
         ("Qu'est-ce qui est écrit sur le panneau ?", "fr", "read_text", "recent"),
@@ -46,7 +46,7 @@ def test_fuzzy_contains_tolerates_ocr_noise():
         ("Qu'est-ce qui était écrit sur la porte que je viens de passer ?", "fr", "read_text", "past"),
         ("Y a-t-il une porte ?", "fr", "find_object", "recent"),
         ("Qui est devant moi ?", "fr", "identity", "now"),
-        ("Est-ce que je peux traverser ?", "fr", "safety", "recent"),
+        ("Est-ce que je peux traverser ?", "fr", "navigate", "now"),
         ("What did the sign say two minutes ago?", "en", "read_text", "past"),
     ],
 )
