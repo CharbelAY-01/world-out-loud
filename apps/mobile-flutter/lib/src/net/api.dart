@@ -1,0 +1,236 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
+import 'package:http_parser/http_parser.dart' show MediaType;
+
+/// Default laptop address, baked in at build time by scripts/windows/build-android.ps1
+/// (`--dart-define=WOL_SERVER=https://<lan-ip>:8443`). The user can change it on the pairing screen.
+const String defaultServer = String.fromEnvironment('WOL_SERVER', defaultValue: '');
+
+/// TLS trust: the system roots PLUS the laptop's local development CA (public certificate only), bundled into the
+/// app at build time. This is why the phone does not need the CA installed in Android settings. Certificate
+/// checks stay ON: an untrusted or wrong certificate fails the connection; there is no "accept anyway".
+SecurityContext buildSecurityContext(List<int>? caPem) {
+  final ctx = SecurityContext(withTrustedRoots: true);
+  if (caPem != null && caPem.isNotEmpty) ctx.setTrustedCertificatesBytes(caPem);
+  return ctx;
+}
+
+HttpClient buildHttpClient(SecurityContext ctx) => HttpClient(context: ctx)
+  ..connectionTimeout = const Duration(seconds: 8)
+  ..idleTimeout = const Duration(seconds: 15);
+
+enum ApiErrorKind { network, tls, auth, notFound, conflict, rateLimited, invalid, server }
+
+class ApiException implements Exception {
+  ApiException(this.kind, this.message, [this.status]);
+  final ApiErrorKind kind;
+  final String message;
+  final int? status;
+  @override
+  String toString() => 'ApiException($kind, $status, $message)';
+}
+
+class Session {
+  Session(this.id, this.language, this.status);
+  final String id;
+  final String language;
+  final String status;
+  factory Session.fromJson(Map<String, dynamic> j) =>
+      Session(j['id'] as String, (j['language'] ?? 'en') as String, (j['status'] ?? '') as String);
+}
+
+class Transcript {
+  Transcript(this.text, this.asrMs, this.model);
+  final String text;
+  final double? asrMs;
+  final String? model;
+}
+
+class Answer {
+  Answer({
+    required this.id,
+    required this.text,
+    required this.spokenText,
+    required this.abstained,
+    required this.mode,
+    required this.language,
+  });
+  final String id;
+  final String text;
+  final String spokenText;
+  final bool abstained;
+  final String mode;
+  final String language;
+  factory Answer.fromJson(Map<String, dynamic> j) => Answer(
+    id: (j['id'] ?? '') as String,
+    text: (j['text'] ?? '') as String,
+    spokenText: (j['spoken_text'] ?? j['text'] ?? '') as String,
+    abstained: (j['abstained'] ?? false) as bool,
+    mode: (j['mode'] ?? '') as String,
+    language: (j['language'] ?? 'en') as String,
+  );
+}
+
+class Deletion {
+  Deletion(this.frames, this.vectors, this.files, this.queries);
+  final int frames, vectors, files, queries;
+  factory Deletion.fromJson(Map<String, dynamic> j) {
+    int n(String k) => (j[k] as num?)?.toInt() ?? 0;
+    return Deletion(n('frames'), n('vectors'), n('files'), n('queries'));
+  }
+}
+
+/// REST client for the FastAPI server (`/api/v1`, same contract as packages/shared-types).
+class Api {
+  Api({required this.baseUrl, required http.Client client, this.token})
+    : _client = client; // ignore: prefer_initializing_formals
+
+  factory Api.secure({required String baseUrl, required SecurityContext ctx, String? token}) =>
+      Api(baseUrl: baseUrl, client: IOClient(buildHttpClient(ctx)), token: token);
+
+  final String baseUrl;
+  final http.Client _client;
+  String? token;
+
+  Uri _u(String path) => Uri.parse('${baseUrl.replaceAll(RegExp(r'/+$'), '')}$path');
+
+  Map<String, String> get _headers => {
+    if (token != null) 'Authorization': 'Bearer $token',
+    'Accept': 'application/json',
+  };
+
+  Future<dynamic> _send(Future<http.Response> Function() call, {Duration timeout = const Duration(seconds: 20)}) async {
+    http.Response r;
+    try {
+      r = await call().timeout(timeout);
+    } on HandshakeException catch (e) {
+      throw ApiException(ApiErrorKind.tls, e.message);
+    } on TlsException catch (e) {
+      throw ApiException(ApiErrorKind.tls, e.message);
+    } on SocketException catch (e) {
+      throw ApiException(ApiErrorKind.network, e.message);
+    } on TimeoutException {
+      throw ApiException(ApiErrorKind.network, 'timeout');
+    } on http.ClientException catch (e) {
+      final m = e.message.toLowerCase();
+      throw ApiException(
+        m.contains('certificate') || m.contains('handshake') ? ApiErrorKind.tls : ApiErrorKind.network,
+        e.message,
+      );
+    }
+    if (r.statusCode == 204) return null;
+    dynamic body;
+    try {
+      body = r.body.isEmpty ? null : jsonDecode(utf8.decode(r.bodyBytes));
+    } catch (_) {
+      body = null;
+    }
+    if (r.statusCode >= 200 && r.statusCode < 300) return body;
+    final detail = body is Map && body['detail'] != null ? '${body['detail']}' : 'HTTP ${r.statusCode}';
+    final kind = switch (r.statusCode) {
+      401 || 403 => ApiErrorKind.auth,
+      404 => ApiErrorKind.notFound,
+      409 => ApiErrorKind.conflict,
+      429 => ApiErrorKind.rateLimited,
+      400 || 413 || 415 || 422 => ApiErrorKind.invalid,
+      _ => ApiErrorKind.server,
+    };
+    throw ApiException(kind, detail, r.statusCode);
+  }
+
+  Future<Map<String, dynamic>> _json(String method, String path, [Object? body, Duration? timeout]) async {
+    final h = {..._headers, if (body != null) 'Content-Type': 'application/json'};
+    final b = body == null ? null : jsonEncode(body);
+    final res = await _send(
+      () => switch (method) {
+        'GET' => _client.get(_u(path), headers: h),
+        'POST' => _client.post(_u(path), headers: h, body: b),
+        'PATCH' => _client.patch(_u(path), headers: h, body: b),
+        'DELETE' => _client.delete(_u(path), headers: h),
+        _ => throw ArgumentError(method),
+      },
+      timeout: timeout ?? const Duration(seconds: 20),
+    );
+    return res is Map<String, dynamic> ? res : <String, dynamic>{};
+  }
+
+  Future<bool> health() async {
+    try {
+      await _json('GET', '/health', null, const Duration(seconds: 6));
+      return true;
+    } on ApiException {
+      return false;
+    }
+  }
+
+  /// Pair with a 6-digit code from the dashboard. Returns the device token (kept in secure storage).
+  Future<String> pair(String code, String name) async {
+    final j = await _json('POST', '/api/v1/devices/pair', {'code': code, 'name': name});
+    return j['token'] as String;
+  }
+
+  Future<void> unpairSelf() => _json('DELETE', '/api/v1/devices/me');
+
+  Future<Session> createSession(String language, {bool proactive = false}) async => Session.fromJson(
+    await _json('POST', '/api/v1/sessions', {
+      'language': language,
+      'proactive_enabled': proactive,
+      'consent': true,
+      'label': 'Android app',
+    }),
+  );
+
+  Future<void> endSession(String id) => _json('POST', '/api/v1/sessions/$id/end');
+
+  Future<Deletion> eraseSession(String id) async => Deletion.fromJson(await _json('DELETE', '/api/v1/sessions/$id'));
+
+  /// Upload a recorded question (AAC in an MP4/M4A container) for server-side Whisper.
+  Future<Transcript> transcribe(File audio, String language) async {
+    final req = http.MultipartRequest('POST', _u('/api/v1/questions/transcribe'))
+      ..headers.addAll(_headers)
+      ..fields['language'] = language
+      ..files.add(
+        await http.MultipartFile.fromPath(
+          'audio',
+          audio.path,
+          filename: 'question.m4a',
+          contentType: MediaType('audio', 'mp4'),
+        ),
+      );
+    final j = await _send(
+      () async => http.Response.fromStream(await _client.send(req)),
+      timeout: const Duration(seconds: 60),
+    ) as Map<String, dynamic>;
+    return Transcript((j['text'] ?? '') as String, (j['asr_ms'] as num?)?.toDouble(), j['model'] as String?);
+  }
+
+  Future<Answer> ask(
+    String sessionId,
+    String text,
+    String language, {
+    required bool voice,
+    double? asrMs,
+    String? asrModel,
+  }) async => Answer.fromJson(
+    await _json('POST', '/api/v1/questions', {
+      'session_id': sessionId,
+      'text': text,
+      'language': language,
+      'input_mode': voice ? 'voice' : 'text',
+      if (voice) 'transcript_original': text,
+      'asr_ms': asrMs,
+      'asr_model': asrModel,
+    }, const Duration(seconds: 130)),
+  );
+
+  Uri signalingUri() {
+    final u = _u('/api/v1/rtc/signal');
+    return u.replace(scheme: u.scheme == 'https' ? 'wss' : 'ws');
+  }
+
+  void close() => _client.close();
+}
