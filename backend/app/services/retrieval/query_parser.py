@@ -10,7 +10,16 @@ from typing import Literal
 from app.core.text import normalize, tokens
 
 Intent = Literal[
-    "read_text", "find_object", "count", "describe", "identity", "navigate", "emotion", "attribute", "general"
+    "read_text",
+    "find_object",
+    "count",
+    "describe",
+    "identity",
+    "navigate",
+    "emotion",
+    "attribute",
+    "general",
+    "chat",
 ]
 Temporal = Literal["now", "past", "recent"]
 
@@ -127,6 +136,21 @@ FR_FEMININE = {
 }
 
 _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
+    (
+        # talking TO the assistant (not about the scene): answered conversationally, never "I'm not sure"
+        "chat",
+        re.compile(
+            r"^(hi|hello|hey|good (morning|afternoon|evening|night)|bonjour|bonsoir|salut|coucou)( there| you)?$|"
+            r"\b(how are you|how s it going|how are things|how do you do|are you (ok|okay|there|listening)|"
+            r"thank you|thanks|who are you|what are you|what is your name|what s your name|whats your name|"
+            r"what can you do|what do you do|tell me a joke|i love you|good job|well done|nice to meet you|"
+            r"what time is it|what s the time|whats the time|what day is it|what is the date|what s the date|"
+            r"comment (ca|vas|allez) ?(va|vous|tu)?|ca va|tu vas bien|vous allez bien|merci|qui es tu|"
+            r"qui etes vous|tu es qui|comment tu t appelles|comment vous appelez vous|que sais tu faire|"
+            r"qu est ce que tu (sais|peux) faire|raconte moi une blague|quelle heure est il|il est quelle heure|"
+            r"quel jour (sommes nous|on est|est on)|quelle est la date)\b"
+        ),
+    ),
     (
         "identity",
         re.compile(

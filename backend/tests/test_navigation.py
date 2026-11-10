@@ -246,10 +246,13 @@ def test_blocked_ahead_says_careful_with_distance_and_the_more_open_side() -> No
     a = compose("en", lay)
     assert a.startswith("Careful: a chair straight ahead, about 1 meter away.")
     assert "On your right: a table" in a
-    assert "The left side looks more open. Move slowly and check with your cane." in a
+    assert "It looks blocked ahead. The left side looks more open: move slowly that way" in a
+    assert a.endswith("Turn the phone a little to the right so I can see it all."), (
+        "the table is cut at the edge"
+    )
     fr = compose("fr", lay)
     assert fr.startswith("Attention : une chaise juste devant vous, à environ 1 mètre.")
-    assert "Le côté gauche semble plus dégagé" in fr
+    assert "Cela semble bloqué devant vous. Le côté gauche semble plus dégagé" in fr
 
 
 def test_vlm_facts_with_measured_distance_replacing_the_vague_one() -> None:
@@ -260,7 +263,7 @@ def test_vlm_facts_with_measured_distance_replacing_the_vague_one() -> None:
     a = compose("en", lay, facts=facts)
     assert a == (
         "Ahead: a door, about 2.5 meters away. On your left: a wall. The door looks open. "
-        "The way ahead looks open in the camera view. Walk slowly and keep using your cane."
+        "It looks passable: the way ahead seems open in the camera view. Walk slowly and keep using your cane."
     )
 
 
@@ -276,7 +279,7 @@ def test_closed_door_ahead_never_says_the_way_looks_open() -> None:
     # a closed door on the SIDE does not block the way ahead
     side = build_layout([("door", 0.5, [0.75, 0.1, 0.95, 0.7])], *PORTRAIT)
     a2 = compose("en", side, facts=parse_vlm_nav("Ahead: a corridor\nRight: a door\nWay: open\nDoor: closed"))
-    assert "The door looks closed." in a2 and "The way ahead looks open in the camera view." in a2
+    assert "The door looks closed." in a2 and "It looks passable: the way ahead seems open" in a2
 
 
 def test_without_any_model_it_still_answers_and_states_the_limit() -> None:
@@ -384,7 +387,7 @@ def test_vlm_facts_are_used_for_walking_questions_in_french(api: Api) -> None:
     a = api.ask(dev, sid, "Est-ce que je peux avancer ?", "fr")
     assert a["mode"] == "guidance" and "fake-vlm" in a["model"]
     assert a["text"].startswith("Devant vous : un couloir. À votre gauche : une plante.")
-    assert "Le passage devant semble ouvert sur l'image" in a["text"]
+    assert "Cela semble praticable : le passage devant semble ouvert sur l'image" in a["text"]
     assert len(vlm.calls) == 2
     assert vlm.calls[0][0].startswith("Fill in these five lines") and vlm.calls[0][2] == 1, (
         "facts: image + English"
@@ -463,3 +466,104 @@ def test_a_recent_stored_frame_is_used_when_no_live_frame(api: Api) -> None:
     assert a["mode"] == "guidance" and not a["abstained"]
     assert "stored_current_view" in a.get("reasons", []) or a["text"]
     assert not contains_unsafe_claim(a["text"])
+
+
+# ------------------------------------------------------------------ framing hints, door state, state key
+
+
+def test_framing_hint_points_toward_the_cut_object() -> None:
+    from app.services.navigation import framing_hint
+
+    assert framing_hint(build_layout([("door", 0.5, [0.0, 0.1, 0.3, 0.7])], *PORTRAIT)) == "left"
+    assert framing_hint(build_layout([("door", 0.5, [0.7, 0.1, 1.0, 0.7])], *PORTRAIT)) == "right"
+    assert framing_hint(build_layout([("sign", 0.5, [0.4, 0.0, 0.6, 0.2])], *PORTRAIT)) == "up"
+    assert framing_hint(build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)) is None
+    a = compose("en", build_layout([("door", 0.5, [0.0, 0.1, 0.3, 0.7])], *PORTRAIT))
+    assert "Turn the phone a little to the left so I can see it all." in a
+    assert "I can't tell whether the door is open or closed." in a, "a door is always given a state"
+
+
+def test_nothing_seen_suggests_scanning() -> None:
+    assert compose("en", NavLayout()).endswith("Turn the phone slowly left and right so I can see more.")
+
+
+def test_state_key_for_keep_checking_mode() -> None:
+    from app.services.navigation import compose_navigation_state
+
+    def state(lay: NavLayout, facts: VlmNavFacts | None = None, **kw: Any) -> str:
+        args: dict[str, Any] = dict(
+            looming_ahead=False, quality_flags=[], asks_safety=False, crossing=False, age_s=0
+        )
+        args.update(kw)
+        return compose_navigation_state("en", lay, facts=facts, **args)[1]
+
+    chair = build_layout([("chair", 0.9, [0.35, 0.35, 0.65, 0.95])], *PORTRAIT)
+    door = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
+    assert state(chair) == "blocked:chair"
+    assert state(NavLayout(), looming_ahead=True) == "close"
+    assert state(door, parse_vlm_nav("Ahead: a door\nWay: open\nDoor: closed")) == "door_closed"
+    assert state(NavLayout(), VlmNavFacts(ahead="a corridor", way="open")) == "open"
+    assert state(NavLayout(), VlmNavFacts(ahead="a wall", way="blocked")) == "blocked"
+    assert state(NavLayout()) == "unclear"
+    assert state(NavLayout(), quality_flags=["dark"]) == "dark"
+
+
+def test_nav_state_is_returned_to_the_phone(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _live(api, _portrait("blank_wall"))
+    api.fakes["detector"].override = [("chair", 0.9, [0.35, 0.35, 0.65, 0.95])]
+    a = api.ask(dev, sid, "Can I pass?")
+    assert "nav_state:blocked:chair" in a["reasons"]
+
+
+# ------------------------------------------------------------------ talking to the assistant
+
+
+@pytest.mark.parametrize(
+    "q,lang,start",
+    [
+        ("How are you?", "en", "I'm doing well"),
+        ("Hello", "en", "Hello! I'm here and listening."),
+        ("Thank you", "en", "You're welcome."),
+        ("Who are you?", "en", "I'm World Out Loud"),
+        ("What can you do?", "en", "I can tell you what's in front of you"),
+        ("Comment ça va ?", "fr", "Je vais bien"),
+        ("Qui es-tu ?", "fr", "Je suis World Out Loud"),
+    ],
+)
+def test_small_talk_never_gets_im_not_sure(api: Api, q: str, lang: str, start: str) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev, language=lang)
+    a = api.ask(dev, sid, q, lang)
+    assert a["mode"] == "chat" and not a["abstained"]
+    assert a["text"].startswith(start), a["text"]
+    assert "not sure" not in a["text"].lower() and "pas sûr" not in a["text"].lower()
+
+
+def test_time_question_is_answered(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    a = api.ask(dev, sid, "What time is it?")
+    assert a["mode"] == "chat" and a["text"].startswith("It's ")
+
+
+def test_chat_uses_the_model_when_available_but_never_its_english_in_french(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _install_vlm(api, "I'm great, thanks for asking! What would you like to know about your surroundings?")
+    a = api.ask(dev, sid, "How are you?")
+    assert a["text"] == "I'm great, thanks for asking! What would you like to know about your surroundings?"
+    sid_fr = api.session(dev, language="fr")
+    b = api.ask(dev, sid_fr, "Comment ça va ?", "fr")
+    assert b["text"].startswith("Je vais bien"), "English model text is replaced by the French built-in reply"
+
+
+def test_open_question_goes_to_the_model_with_the_live_picture(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    vlm = _install_vlm(api, "It looks like an office with a desk and a window.")
+    _live(api, _portrait("blank_wall"))
+    a = api.ask(dev, sid, "What kind of place is this?")
+    assert a["text"] == "It looks like an office with a desk and a window."
+    assert vlm.calls[-1][2] == 1, "the live picture is sent"

@@ -71,6 +71,7 @@ class NavItem:
     score: float
     area: float
     cut_bottom: bool  # part of it is below the picture: closer than the estimate
+    bbox: list[float] = field(default_factory=lambda: [0.0, 0.0, 1.0, 1.0])
 
     @property
     def close(self) -> bool:
@@ -136,6 +137,7 @@ def build_layout(dets: list[tuple[str, float, list[float]]], img_w: int, img_h: 
                 score=score,
                 area=area,
                 cut_bottom=box[3] >= 0.98,
+                bbox=list(box),
             )
         )
     return NavLayout(items)
@@ -469,6 +471,24 @@ def _side_word(lang: str, side: str) -> str:
     return t(lang, "nav_side_left" if side == "left" else "nav_side_right")
 
 
+def framing_hint(layout: NavLayout) -> str | None:
+    """Which way to point the phone to see the most useful thing completely ("left" | "right" | "up" | None).
+    Only for doors, signs and obstacles that are cut by the picture's edge; a close obstacle cut at the bottom is
+    simply close (no hint)."""
+    useful = [
+        i for i in layout.items if i.label in OBSTACLES or i.label in ("door", "sign", "exit sign", "stairs")
+    ]
+    for i in sorted(useful, key=lambda i: -i.area):
+        x0, y0, x1, _ = i.bbox
+        if x0 <= 0.01 and x1 < 0.6:
+            return "left"
+        if x1 >= 0.99 and x0 > 0.4:
+            return "right"
+        if y0 <= 0.01 and i.label in ("door", "sign", "exit sign"):
+            return "up"
+    return None
+
+
 def compose_navigation(
     lang: str,
     layout: NavLayout,
@@ -480,6 +500,31 @@ def compose_navigation(
     crossing: bool,
     age_s: float,
 ) -> str:
+    return compose_navigation_state(
+        lang,
+        layout,
+        facts=facts,
+        looming_ahead=looming_ahead,
+        quality_flags=quality_flags,
+        asks_safety=asks_safety,
+        crossing=crossing,
+        age_s=age_s,
+    )[0]
+
+
+def compose_navigation_state(
+    lang: str,
+    layout: NavLayout,
+    *,
+    facts: VlmNavFacts | None,
+    looming_ahead: bool,
+    quality_flags: list[str],
+    asks_safety: bool,
+    crossing: bool,
+    age_s: float,
+) -> tuple[str, str]:
+    """(spoken text, short state key). The phone's "keep checking" mode speaks again only when the key changes:
+    ``blocked:<label>`` | ``close`` | ``door_closed`` | ``blocked`` | ``partly`` | ``open`` | ``unclear`` | ``dark``."""
     parts: list[str] = []
     if asks_safety or crossing:
         parts.append(t(lang, "nav_disclaimer"))
@@ -488,7 +533,7 @@ def compose_navigation(
         parts.append(t(lang, "nav_dark"))
         if crossing:
             parts.append(t(lang, "nav_crossing"))
-        return " ".join(parts)
+        return " ".join(parts), "dark"
 
     blocked = layout.blocked_ahead
     ahead_items = [i for i in layout.side("ahead") if i.label in OBSTACLES or i.label == "door"]
@@ -537,17 +582,21 @@ def compose_navigation(
         facts is not None and bool(door_word.search(facts.ahead))
     )
     closed_door_ahead = facts is not None and door_ahead and facts.door == "closed"
-    if facts is not None and door_seen and facts.door in ("open", "closed") and not closed_door_ahead:
-        parts.append(t(lang, f"nav_door_{facts.door}"))
+    if door_seen and not closed_door_ahead:
+        state_word = facts.door if facts is not None and facts.door in ("open", "closed") else "unknown"
+        parts.append(t(lang, f"nav_door_{state_word}"))
 
     # --- careful suggestion (never a guarantee)
     vlm_way = facts.way if facts is not None else "unknown"
     # a side is "more open" only if nothing near was detected there AND the VLM described nothing there
     left_open = layout.side_is_open("left") and not (facts is not None and facts.left)
     right_open = layout.side_is_open("right") and not (facts is not None and facts.right)
+    state = "unclear"
     if crossing:
         parts.append(t(lang, "nav_crossing"))
+        state = "crossing"
     elif blocked is not None or looming_ahead:  # a measured close obstacle comes first
+        state = f"blocked:{blocked.label}" if blocked is not None else "close"
         if left_open != right_open:
             parts.append(t(lang, "nav_go_side", side=_side_word(lang, "left" if left_open else "right")))
         else:
@@ -556,22 +605,33 @@ def compose_navigation(
         # "the way looks open" would be wrong (nobody walks through a closed door), and the VLM often calls a
         # closed door "blocked" - the door advice is the useful one
         parts.append(t(lang, "nav_door_closed_ahead"))
+        state = "door_closed"
     elif vlm_way == "blocked":
+        state = "blocked"
         if left_open != right_open:
             parts.append(t(lang, "nav_go_side", side=_side_word(lang, "left" if left_open else "right")))
         else:
             parts.append(t(lang, "nav_stop"))
     elif vlm_way == "partly":
         parts.append(t(lang, "nav_partly"))
+        state = "partly"
     elif vlm_way == "open":
         parts.append(t(lang, "nav_open_ahead"))
+        state = "open"
     else:
         parts.append(t(lang, "nav_unclear"))
 
+    hint = framing_hint(layout)
+    if crossing:
+        pass  # keep the crossing warning short and last-heard
+    elif hint is not None:
+        parts.append(t(lang, f"nav_hint_{hint}"))
+    elif not layout.items and not (facts is not None and (facts.ahead or facts.left or facts.right)):
+        parts.append(t(lang, "nav_hint_scan"))
     if dark:
         parts.append(t(lang, "nav_dark_note"))
     elif "blurry" in quality_flags:
         parts.append(t(lang, "nav_blurry_note"))
     if age_s > 3.0:
         parts.append(t(lang, "nav_stale"))
-    return " ".join(p.strip() for p in parts if p.strip())
+    return " ".join(p.strip() for p in parts if p.strip()), state

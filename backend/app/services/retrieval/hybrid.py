@@ -33,6 +33,7 @@ WEIGHTS: dict[str, dict[str, float]] = {
 WEIGHTS["attribute"] = WEIGHTS["describe"]
 WEIGHTS["identity"] = WEIGHTS["describe"]
 WEIGHTS["navigate"] = WEIGHTS["describe"]
+WEIGHTS["chat"] = WEIGHTS["describe"]
 WEIGHTS["emotion"] = WEIGHTS["describe"]
 
 # Situational adjustments to WEIGHTS (all score-fusion weights live in this module).
