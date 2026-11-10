@@ -83,8 +83,11 @@ class Settings(BaseSettings):
     asr_model: str = "base"
     asr_compute_type: str = "int8"
     asr_timeout_s: float = 45.0
-    vlm_backend: Literal["none", "smolvlm", "qwen3vl"] = "none"
+    # "llamacpp": a local llama.cpp server on the GPU (scripts/windows/start-vlm-gpu.ps1); vlm_model is then only
+    # the label shown/logged (e.g. "Qwen/Qwen3-VL-4B-Instruct-GGUF:Q4_K_M")
+    vlm_backend: Literal["none", "smolvlm", "qwen3vl", "llamacpp"] = "none"
     vlm_model: str = "HuggingFaceTB/SmolVLM-256M-Instruct"
+    vlm_llamacpp_url: str = "http://127.0.0.1:8090"
     vlm_timeout_s: float = 90.0
     vlm_max_new_tokens: int = 60
     vlm_nav_max_new_tokens: int = 70  # five short "Ahead/Left/Right/Way/Door" lines

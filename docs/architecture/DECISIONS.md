@@ -125,3 +125,16 @@ answer always keeps the cane/guide dog primary and the wording at "looks". VLM e
 (Qwen3-VL-2B, bf16): 6.4–7.9 s per walking answer with background frame analysis paused during the question.
 A faster runtime on the Intel Arc iGPU (llama.cpp Vulkan / OpenVINO, larger Qwen3-VL 4B/8B) was prepared but
 needs the user's permission to download and run that external program.
+
+## D-13 VLM on the integrated Intel Arc GPU via llama.cpp (Vulkan), Qwen3-VL-8B by default
+**Context.** the project specification assumed a CPU-only laptop; this laptop (Core Ultra 7 258V) has an Intel Arc 140V iGPU.
+The user asked for "the max model" and approved (2026-11-10) downloading and running llama.cpp.
+**Options.** PyTorch XPU (heavy reinstall), OpenVINO GenAI (Python packages + model conversion), llama.cpp Vulkan
+(one 36 MB official binary + official Qwen GGUF files).
+**Decision.** llama.cpp b12244 Vulkan build (checksum = GitHub digest) serving `Qwen/Qwen3-VL-8B-Instruct-GGUF`
+Q4_K_M on 127.0.0.1:8090; `WOL_VLM_BACKEND=llamacpp`. 4B kept as the faster option. French facts are asked in
+English and translated by a short second text-only call (French prompting was unreliable: English answers, "rien"
+everywhere or template echoes). Colours and quoted sign text from the VLM are not spoken in walking answers.
+**Consequences.** Walking answers 2.6–3.0 s (EN) instead of 6.4–9.6 s on the CPU, with a 4× larger model. One more
+process to start (`start-vlm-gpu.ps1`); if it is down the backend retries every 15 s and answers from detections
+meanwhile. Accuracy on real scenes still has to be measured on the phone.

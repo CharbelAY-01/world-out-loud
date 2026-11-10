@@ -28,6 +28,10 @@ class ModelSlot:
     calls: int = 0
     total_ms: float = 0.0
     lock: threading.Lock = field(default_factory=threading.Lock)
+    # a failed load is retried after this many seconds (None = never; used for an external GPU server that may
+    # be started after the backend)
+    retry_after_s: float | None = None
+    failed_at: float = 0.0
 
     def get(self) -> Any:
         if self.status == "disabled" or self.loader is None:
@@ -37,7 +41,9 @@ class ModelSlot:
         with self.lock:
             if self.status == "ready":
                 return self.instance
-            if self.status == "failed":
+            if self.status == "failed" and (
+                self.retry_after_s is None or time.monotonic() - self.failed_at < self.retry_after_s
+            ):
                 raise ModelUnavailable(f"{self.name} failed to load: {self.error}")
             self.status = "loading"
             t0 = time.perf_counter()
@@ -45,6 +51,7 @@ class ModelSlot:
                 self.instance = self.loader()
             except Exception as exc:
                 self.status = "failed"
+                self.failed_at = time.monotonic()
                 self.error = f"{type(exc).__name__}: {exc}"[:400]
                 logger.exception("model load failed: %s", self.name)
                 raise ModelUnavailable(self.error) from exc

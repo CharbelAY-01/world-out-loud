@@ -64,8 +64,15 @@ class AIServices:
             return WhisperAsr(settings.asr_model, settings.asr_compute_type, settings.cpu_threads)
 
         def vlm_loader() -> Any:
-            from app.services.vlm.adapter import HfVlm
+            from app.services.vlm.adapter import HfVlm, LlamaCppVlm
 
+            if settings.vlm_backend == "llamacpp":
+                return LlamaCppVlm(
+                    settings.vlm_llamacpp_url,
+                    settings.vlm_model,
+                    settings.vlm_max_new_tokens,
+                    settings.vlm_timeout_s,
+                )
             return HfVlm(settings.vlm_model, settings.vlm_max_new_tokens, settings.cpu_threads)
 
         on = settings
@@ -122,7 +129,8 @@ class AIServices:
                 on.vlm_model,
                 vlm_loader if on.vlm_backend != "none" else None,
                 "Apache-2.0",
-                device=dev,
+                device="gpu (llama.cpp Vulkan)" if on.vlm_backend == "llamacpp" else dev,
+                retry_after_s=15.0 if on.vlm_backend == "llamacpp" else None,
             )
         )
 
