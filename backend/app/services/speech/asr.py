@@ -75,6 +75,17 @@ class WhisperAsr:
         self.model_id = f"faster-whisper-{size}({compute_type})"
 
     def transcribe(self, audio: bytes, language: str | None) -> Transcript:
+        """``language`` "en"/"fr", or "auto:<fallback>": Whisper detects the spoken language (the user may switch
+        between English and French mid-conversation); anything other than EN/FR falls back to ``fallback``."""
+        fallback = None
+        detected: tuple[str, float] | None = None
+        if language and language.startswith("auto"):
+            fallback = language.split(":", 1)[1] if ":" in language else None
+            language = None
+            _, info0 = self.model.transcribe(io.BytesIO(audio), language=None, beam_size=1, vad_filter=True)
+            detected = (info0.language, float(info0.language_probability))
+            ok = detected[0] in SUPPORTED_LANGUAGES and detected[1] >= 0.5
+            language = detected[0] if ok else (fallback if fallback in SUPPORTED_LANGUAGES else None)
         t0 = time.perf_counter()
         lang = language if language in SUPPORTED_LANGUAGES else None
         segments, info = self.model.transcribe(
@@ -92,7 +103,9 @@ class WhisperAsr:
             text="" if noise else text,
             noise_only=noise,
             language=info.language if lang is None else lang,
-            language_probability=float(info.language_probability) if lang is None else None,
+            language_probability=detected[1]
+            if detected is not None
+            else (float(info.language_probability) if lang is None else None),
             duration_s=float(info.duration),
             elapsed_ms=(time.perf_counter() - t0) * 1000.0,
             model=self.model_id,

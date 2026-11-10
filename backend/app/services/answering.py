@@ -524,6 +524,12 @@ class AnswerService:
             and self.services.vlm.status != "disabled"
         ):
             ans = self._open_question(pq, live, now, ans, timings)
+        if contains_unsafe_claim(ans.text) and pq.intent != "navigate" and live is not None:
+            # a model answer claimed the way is free ("You can move. There are no objects in your path."): answer
+            # it as a walking question instead - a careful description, never that claim
+            blocked = ans.reasons + ["unsafe_claim_blocked"]
+            ans = self._navigate(pq, rr, live, looming_ahead, now, timings)
+            ans.reasons = blocked + ans.reasons
         if contains_unsafe_claim(ans.text):  # defence in depth: never speak a safety claim
             ans = ComposedAnswer(
                 t(language, "safety"),

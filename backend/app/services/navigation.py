@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from app.services.retrieval.query_parser import FR_FEMININE, LABEL_FR
 from app.services.safety.policy import contains_unsafe_claim
@@ -653,3 +654,86 @@ def compose_navigation_state(
     if age_s > 3.0:
         parts.append(t(lang, "nav_stale"))
     return " ".join(p.strip() for p in parts if p.strip()), state
+
+
+# ---------------------------------------------------------------------------------------------- live proximity cue
+
+PROX_CAREFUL_M = 1.5
+PROX_STOP_M = 0.8
+
+
+def nearest_obstacle(services: Any, bgr: Any) -> dict[str, Any] | None:
+    """Object detector on one live frame -> the closest obstacle worth a warning, or None.
+
+    Ahead: warn under 1.5 m ("careful"), under 0.8 m or filling the bottom of the picture ("stop"). Left/right: only
+    under 0.8 m (walking past a table is normal). Distances are rough (typical object height + phone camera field of
+    view) and the detector misses things - an attention cue, never a guarantee."""
+    try:
+        dets, _ = services.run_detection(bgr)
+    except Exception:
+        return None
+    h, w = bgr.shape[:2]
+    lay = build_layout([(d.label, d.score, d.bbox) for d in dets if d.score >= 0.4], w, h)
+    best: tuple[float, NavItem] | None = None
+    for i in lay.items:
+        if i.label not in OBSTACLES:
+            continue
+        d = i.distance_m if i.distance_m is not None else (0.7 if i.cut_bottom and i.area >= 0.25 else None)
+        if d is None:
+            continue
+        if i.cut_bottom and i.area >= 0.25:
+            d = min(d, 0.7)
+        limit = PROX_CAREFUL_M if i.side == "ahead" else PROX_STOP_M
+        if d > limit:
+            continue
+        if best is None or d < best[0]:
+            best = (d, i)
+    if best is None:
+        return None
+    d, i = best
+    return {
+        "position": i.side,
+        "label": i.label,
+        "distance_m": round(d, 1),
+        "level": 2 if d <= PROX_STOP_M else 1,
+        "avoid": avoid_side(lay, i),
+    }
+
+
+def avoid_side(lay: NavLayout, obstacle: NavItem) -> str | None:
+    """Which way to step around ``obstacle``: a side with nothing near detected, preferring the side away from the
+    obstacle's centre. None if neither side looks more open (then the advice is to stop)."""
+    left_ok, right_ok = lay.side_is_open("left"), lay.side_is_open("right")
+    if obstacle.side == "left":
+        left_ok = False
+    if obstacle.side == "right":
+        right_ok = False
+    if left_ok and right_ok:
+        cx = (obstacle.bbox[0] + obstacle.bbox[2]) / 2
+        return "right" if cx < 0.5 else "left"
+    if left_ok:
+        return "left"
+    if right_ok:
+        return "right"
+    return None
+
+
+def obstacle_text(lang: str, cue: dict[str, Any]) -> str:
+    """Short spoken warning; vibration comes first on the phone. Never says that anything is clear."""
+    level = int(cue.get("level", 1))
+    pos = str(cue.get("position") or "ahead")
+    where = t(lang, f"obs_where_{pos}" if pos in ("left", "right") else "obs_where_ahead")
+    lbl = cue.get("label")
+    if lbl:
+        what = f"{article(lang, str(lbl))} {label(lang, str(lbl))}"
+        if level >= 2:
+            text = t(lang, "obs_stop_obj", what=what[0].upper() + what[1:], where=where)
+        else:
+            text = t(lang, "obs_careful_obj", what=what, where=where, dist=_dist(lang, cue.get("distance_m")))
+    else:
+        text = t(lang, "obs_stop" if level >= 2 else "obs_careful", where=where)
+    avoid = cue.get("avoid")
+    # a suggestion to get around it, only when one side looks more open; never "the way is clear"
+    if avoid in ("left", "right"):
+        text += " " + t(lang, f"obs_avoid_{avoid}")
+    return text

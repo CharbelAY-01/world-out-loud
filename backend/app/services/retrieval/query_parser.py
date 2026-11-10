@@ -174,6 +174,13 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
             r"est ce que (la |cette )?porte est (ouverte|fermee)|"
             r"(path|way|road|street|route|corridor|hallway|passage) (is |ahead is )?(clear|free|open|blocked)|"
             r"(anything|something) in (my|the) way|in my way|obstacles?|will i (hit|bump|walk into|trip)|"
+            # live test 2026-11-10: "Can I now move or I will hit something?", "can I open this door? follow up"
+            r"can i (now |still |just |safely )?(move|go|walk|pass|step|advance)|"
+            r"i (will|would|might|could|m going to|am going to|gonna) (hit|bump|trip|walk into|crash|fall)|"
+            r"hit (something|anything)|bump into|walk into|can i open (this|the|that) door|"
+            r"follow (up )?(with )?me|stay with me|keep (watching|checking|guiding)|"
+            r"est ce que je peux bouger|je peux bouger|je vais (taper|cogner|heurter|toucher) quelque chose|"
+            r"je risque de (taper|cogner|heurter|tomber)|reste avec moi|suis moi|"
             r"am i going to (hit|bump|walk into|trip)|should i (go|walk|cross|turn|stop)|which way|"
             r"where (should|can|do|could) i (go|walk|turn|pass)|what (should|can|could) i do|what do i do|"
             r"how (do|can|could) i (get|go) (to|past|through|around|out)|guide me|help me (walk|get|go|pass|cross|move)|"
@@ -192,8 +199,12 @@ _PATTERNS: list[tuple[Intent, re.Pattern[str]]] = [
     (
         "emotion",
         re.compile(
-            r"\b(happy|sad|angry|mood|feel|feeling|emotion|smiling|content|triste|"
-            r"heureux|heureuse|en colere|humeur|sourit|emotion)\b"
+            # about ANOTHER person's feelings only ("I can feel it" is touch, not an emotion question)
+            r"\b(is|are|does|do|looks?|seems?) (he|she|they|the (man|woman|person|people|child)|this (man|woman|person)|"
+            r"that (man|woman|person)|someone|anyone)( \w+)? (happy|sad|angry|upset|smiling|feel|feeling|in a (good|bad) "
+            r"mood)|\b(happy|sad|angry|smiling|mood) (is|are) (he|she|they)|"
+            r"\b(il|elle|ils|elles|la personne|l homme|la femme) (est |sont |a l air |semble )?(heureux|heureuse|triste|"
+            r"en colere|de bonne humeur|de mauvaise humeur|sourit|souriante?)\b"
         ),
     ),
     (

@@ -38,7 +38,7 @@ BANDS = ("left", "ahead", "right")
 class ObstacleConfig:
     ttc_warn_s: float = 2.0  # warn when the estimated time-to-contact is below this
     min_consecutive: int = 2  # agreeing samples needed before a cue
-    cooldown_s: float = 4.0  # minimum time between two cues
+    cooldown_s: float = 2.5  # minimum time between two cues (the room also allows escalation to "stop")
     min_texture: float = 6.0  # mean gradient magnitude (grey levels/pixel) for a band to be judged
     max_shake_px: float = 12.0  # median flow (pixels at 160x120) above which the frame is skipped
     max_dt_s: float = 0.8  # older previous frame -> restart (no flow across long gaps)
@@ -154,3 +154,24 @@ class ObstacleDetector:
             self._streak = dict.fromkeys(BANDS, 0)
             self.cues += 1
             return best
+
+
+def looming_avoid(bands: dict[str, BandReading] | None, position: str) -> str | None:
+    """Side that is expanding clearly less (farther, or not approaching) than the looming band, else None."""
+    if not bands or position not in bands:
+        return None
+    hot = bands[position].expansion or 0.0
+    best: tuple[float, str] | None = None
+    for side in ("left", "right"):
+        if side == position:
+            continue
+        r = bands.get(side)
+        if r is None or r.expansion is None:  # not judged (no texture): no advice from it
+            continue
+        if (
+            r.expansion < 0.5 * hot
+            and (r.ttc_s is None or r.ttc_s > 3.0)
+            and (best is None or r.expansion < best[0])
+        ):
+            best = (r.expansion, side)
+    return best[1] if best else None

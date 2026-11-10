@@ -16,13 +16,18 @@ _QUOTED = re.compile(r"[“\"«‹](.*?)[”\"»›]", re.DOTALL)
 
 _UNSAFE_EN = re.compile(
     r"\b(safe|safely|safety is|all clear|clear path|path is clear|way is clear|it'?s clear|you can (cross|walk|go|"
-    r"proceed)|go ahead|no obstacles?|nothing in (your|the) way|free of obstacles|guaranteed?)\b",
+    r"proceed|move|pass|continue|keep (going|walking)|step)|go ahead|no obstacles?|nothing in (your|the) way|"
+    # live test 2026-11-10: "You can move. There are no objects directly in your path."
+    r"no (objects?|things?|items?)( \w+)? in (your|the) (path|way)|nothing (is )?(blocking|in front of) you|"
+    r"(your|the) (path|way) (is |looks )?(free|open|unobstructed)|unobstructed|won'?t hit|will not hit|"
+    r"free of obstacles|guaranteed?)\b",
     re.IGNORECASE,
 )
 _UNSAFE_FR = re.compile(
     # only the accented "sûr" (unaccented "sur" means "on"); "pas sûr" / "bien sûr" are not claims
     r"(?<!pas )(?<!bien )\b(sûre?s?|sans danger|en s[ée]curit[ée]|s[ée]curis[ée]e?|vous pouvez (traverser|"
-    r"avancer|passer|marcher)|allez-y|aucun obstacle|voie libre|chemin (est )?libre|garanti[e]?)\b",
+    r"avancer|passer|marcher|bouger|continuer)|allez-y|aucun obstacle|aucun objet (sur|devant)|rien ne (bloque|vous "
+    r"bloque)|voie libre|chemin (est )?libre|garanti[e]?)\b",
     re.IGNORECASE,
 )
 _ABSTAIN = re.compile(r"(i'?m not sure|i am not sure|not certain|je ne suis pas s[uû]re?|pas certain)", re.I)

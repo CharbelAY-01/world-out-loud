@@ -605,3 +605,43 @@ def test_unanswered_describe_question_uses_the_live_picture(api: Api) -> None:
     _live(api, _portrait("blank_wall"))
     a = api.ask(dev, sid, "Here, what do we have?")
     assert a["text"] == "A bed with a patterned cover is in front of you."
+
+
+# ------------------------------------------------------------------ second phone test (2026-11-10, 19:40-19:55)
+
+
+@pytest.mark.parametrize(
+    "q,intent",
+    [
+        ("Can I now move or I will hit something?", "navigate"),
+        ("Okay, can I open this door? Follow up with me please.", "navigate"),
+        ("Alright, I can feel it.", "general"),  # touch, not someone's emotion
+        ("Is she happy?", "emotion"),
+    ],
+)
+def test_second_phone_test_questions_route_correctly(q: str, intent: str) -> None:
+    assert parse_query(q, "en").intent == intent
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "You can move. There are no objects directly in your path.",
+        "Nothing is blocking you.",
+        "The path looks free.",
+        "Vous pouvez bouger, rien ne bloque.",
+    ],
+)
+def test_free_path_claims_are_unsafe(text: str) -> None:
+    assert contains_unsafe_claim(text)
+
+
+def test_a_model_claiming_the_way_is_free_is_replaced_by_a_walking_answer(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _install_vlm(api, "You can move. There are no objects directly in your path.")
+    _live(api, _portrait("blank_wall"))
+    api.fakes["detector"].override = [("chair", 0.9, [0.35, 0.35, 0.65, 0.95])]
+    a = api.ask(dev, sid, "So what do you think about this place?")
+    assert "You can move" not in a["text"] and not contains_unsafe_claim(a["text"])
+    assert any(r in ("unsafe_claim_blocked", "vlm_rejected:unsafe_claim") for r in a["reasons"])
