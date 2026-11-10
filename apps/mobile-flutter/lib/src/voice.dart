@@ -319,15 +319,20 @@ VoiceCommand? parseCommand(String transcript) {
   bool full(List<String> ps) => ps.any((p) => RegExp('^(?:$p)\$').hasMatch(t));
   const rules = <VoiceCommand, List<String>>{
     VoiceCommand.obstacleOn: [
-      '(turn )?(on )?obstacle (warnings?|alerts?)( on)?',
-      'turn on (the )?obstacle (warnings?|alerts?)',
-      '(active|activer) les alertes( d\'obstacles?| obstacles?)?',
+      '(turn |switch )?(on )?(the )?obstacle (warnings?|alerts?)( on)?',
+      '(turn|switch) on (the )?(obstacle )?(warnings?|alerts?)',
+      '(turn|switch) (the )?(obstacle )?(warnings?|alerts?) on',
+      '(active|activer|allume|allumer) les alertes( d\'obstacles?| obstacles?)?',
       'alertes? (d\')?obstacles? (activees?|on)',
     ],
+    // Whisper often hears "off" as "of" (live test 2026-11-10: "obstacle warning of", "turn of the warnings")
     VoiceCommand.obstacleOff: [
-      'obstacle (warnings?|alerts?) off',
-      'turn off (the )?obstacle (warnings?|alerts?)',
-      '(desactive|desactiver) les alertes( d\'obstacles?| obstacles?)?',
+      '(the )?obstacle (warnings?|alerts?) (off|of)',
+      '(turn|switch|stop) (off|of) (the )?(obstacle )?(warnings?|alerts?)',
+      '(turn|switch) (the )?(obstacle )?(warnings?|alerts?) (off|of)',
+      '(i said )?(turn|switch) (off|of) (the )?(obstacle )?(warnings?|alerts?).*',
+      'no (more )?(obstacle )?(warnings?|alerts?)',
+      '(desactive|desactiver|coupe|couper|eteins|eteindre) les alertes( d\'obstacles?| obstacles?)?',
       'alertes? (d\')?obstacles? (desactivees?|off)',
     ],
     VoiceCommand.endCall: ['end (the )?call', 'hang up', 'raccroche(r)?', 'termine(r)? l\'appel'],

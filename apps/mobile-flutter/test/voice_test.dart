@@ -142,6 +142,11 @@ void main() {
       'Turn off obstacle warnings': VoiceCommand.obstacleOff,
       'Active les alertes d’obstacles': VoiceCommand.obstacleOn,
       'Désactive les alertes d’obstacles': VoiceCommand.obstacleOff,
+      // real transcripts from the 2026-11-10 phone test ("off" heard as "of")
+      'obstacle warning of': VoiceCommand.obstacleOff,
+      'I said turn of the warnings of the call warnings of': VoiceCommand.obstacleOff,
+      'Turn off the warnings': VoiceCommand.obstacleOff,
+      'Turn on the warnings': VoiceCommand.obstacleOn,
     };
     for (final e in cases.entries) {
       test('"${e.key}" -> ${e.value.name}', () => expect(parseCommand(e.key), e.value));
