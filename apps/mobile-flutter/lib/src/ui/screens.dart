@@ -14,6 +14,7 @@ typedef PreviewBuilder = Widget? Function(BuildContext context, AppState s);
 // ---------------------------------------------------------------------------------------------- shared widgets
 
 const double kTarget = 64; // large touch targets (well above the 48 dp minimum)
+const double kRowTarget = 76; // the action buttons on the assistance screen
 
 class BigButton extends StatelessWidget {
   const BigButton({
@@ -25,6 +26,7 @@ class BigButton extends StatelessWidget {
     this.primary = false,
     this.danger = false,
     this.selected,
+    this.height = kTarget,
   });
   final String label;
   final String? hint;
@@ -32,22 +34,24 @@ class BigButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool primary, danger;
   final bool? selected;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final style = (primary ? FilledButton.styleFrom : OutlinedButton.styleFrom)(
-      minimumSize: const Size.fromHeight(kTarget),
-      textStyle: Theme.of(context).textTheme.titleLarge,
+      minimumSize: Size.fromHeight(height),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
       backgroundColor: primary ? (danger ? cs.error : cs.primary) : null,
       foregroundColor: primary ? (danger ? cs.onError : cs.onPrimary) : (danger ? cs.error : null),
       side: primary ? null : BorderSide(color: danger ? cs.error : cs.outline, width: 2),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
     );
     final child = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (icon != null) ...[ExcludeSemantics(child: Icon(icon, size: 28)), const SizedBox(width: 12)],
+        if (icon != null) ...[ExcludeSemantics(child: Icon(icon, size: 30)), const SizedBox(width: 10)],
         Flexible(child: Text(label, textAlign: TextAlign.center)),
       ],
     );
@@ -64,8 +68,9 @@ class BigButton extends StatelessWidget {
 }
 
 class HearInstructionsButton extends StatefulWidget {
-  const HearInstructionsButton({super.key, required this.text});
+  const HearInstructionsButton({super.key, required this.text, this.label});
   final String text;
+  final String? label;
   @override
   State<HearInstructionsButton> createState() => _HearInstructionsButtonState();
 }
@@ -77,7 +82,7 @@ class _HearInstructionsButtonState extends State<HearInstructionsButton> {
     final speaking = s.speaker.speaking;
     return BigButton(
       icon: speaking ? Icons.stop : Icons.volume_up,
-      label: s.t(speaking ? 'welcome.stopHearing' : 'welcome.hear'),
+      label: speaking ? s.t('welcome.stopHearing') : (widget.label ?? s.t('welcome.hear')),
       onPressed: () async {
         await s.hearInstructions(widget.text);
         if (mounted) setState(() {});
@@ -166,6 +171,7 @@ class AppRoot extends StatelessWidget {
     if (!s.loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
     if (!s.langChosen) return const LanguageScreen();
     if (!s.consented) return const ConsentScreen();
+    if (!s.obstacleChosen) return const ObstacleScreen();
     if (!s.paired) return const PairScreen();
     return AssistanceScreen(preview: preview);
   }
@@ -261,6 +267,32 @@ class _ConsentScreenState extends State<ConsentScreen> {
   }
 }
 
+/// Explicit opt-in for the obstacle cue, with its limits stated before the choice (default: off).
+class ObstacleScreen extends StatelessWidget {
+  const ObstacleScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final body = Theme.of(context).textTheme.titleMedium;
+    return ScreenScaffold(
+      title: s.t('obstacle.title'),
+      children: [
+        HearInstructionsButton(text: s.t('obstacle.instructions')),
+        Text(s.t('obstacle.intro'), style: body),
+        Text(s.t('obstacle.limits'), style: body?.copyWith(fontWeight: FontWeight.w600)),
+        Text(s.t('obstacle.howToHold'), style: body),
+        BigButton(
+          primary: true,
+          icon: Icons.vibration,
+          label: s.t('obstacle.enable'),
+          onPressed: () => s.chooseObstacleCues(true),
+        ),
+        BigButton(label: s.t('obstacle.skip'), onPressed: () => s.chooseObstacleCues(false)),
+      ],
+    );
+  }
+}
+
 class PairScreen extends StatefulWidget {
   const PairScreen({super.key});
   @override
@@ -345,6 +377,9 @@ class _PairScreenState extends State<PairScreen> {
 
 // ---------------------------------------------------------------------------------------------- assistance
 
+/// Voice-first screen. One very large button in the middle does the most likely thing for the current moment
+/// (pause / listen again / stop talking / cancel); everything else is a few big, labelled buttons below it.
+/// Nothing needs a gesture, precise aiming or sight: every action can also be said out loud.
 class AssistanceScreen extends StatefulWidget {
   const AssistanceScreen({super.key, this.preview});
   final PreviewBuilder? preview;
@@ -354,8 +389,6 @@ class AssistanceScreen extends StatefulWidget {
 
 class _AssistanceScreenState extends State<AssistanceScreen> {
   bool _dialogOpen = false;
-  final question = TextEditingController();
-  bool showMore = false;
 
   @override
   void didChangeDependencies() {
@@ -388,195 +421,395 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
         title: Semantics(header: true, child: Text(title)),
         content: Text(body, style: Theme.of(ctx).textTheme.titleMedium),
         actions: [
-          TextButton(autofocus: true, onPressed: () => Navigator.pop(ctx, false), child: Text(s.t('common.cancel'))),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
+          SizedBox(
+            height: kTarget,
+            child: TextButton(
+              autofocus: true,
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(s.t('common.cancel'), style: const TextStyle(fontSize: 20)),
+            ),
+          ),
+          SizedBox(
+            height: kTarget,
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(yes, style: const TextStyle(fontSize: 20)),
+            ),
+          ),
         ],
       ),
     );
     return r ?? false;
   }
 
-  String _phaseText(AppState s) => switch (s.askPhase) {
-    AskPhase.idle => s.t('ask.phase.idle'),
-    AskPhase.listening => s.t('ask.phase.listening'),
-    AskPhase.transcribing => s.t('ask.phase.transcribing'),
-    AskPhase.answering => s.t('ask.phase.answering'),
-    AskPhase.speaking => s.t('ask.phase.speaking'),
-    AskPhase.done => s.t('ask.phase.done'),
-    AskPhase.error => s.askError ?? s.t('ask.phase.error'),
-  };
-
-  String _connText(AppState s) {
-    final r = s.rtc;
-    if (r == null) return s.t('status.conn.off');
-    return switch (r.state) {
-      RtcState.live => s.t('status.conn.live'),
-      RtcState.reconnecting => s.t('status.conn.reconnecting', {'n': r.attempt, 'max': r.maxAttempts}),
-      RtcState.failed => s.t('status.conn.failed'),
-      RtcState.stopped || RtcState.idle => s.t('status.conn.off'),
-      RtcState.connecting => s.t('status.conn.connecting'),
-    };
-  }
-
-  String _micText(AppState s) {
-    if (s.askPhase == AskPhase.listening) return s.t('status.mic.ai');
-    return switch (s.rtc?.callMic ?? CallMic.off) {
-      CallMic.on => s.t('status.mic.call'),
-      CallMic.muted => s.t('status.mic.callMuted'),
-      CallMic.starting => s.t('status.mic.callStarting'),
-      CallMic.denied => s.t('status.mic.callDenied'),
-      CallMic.pausedForAi => s.t('status.mic.ai'),
-      CallMic.off => s.t('status.mic.off'),
-    };
-  }
-
-  String _helperText(AppState s) {
-    final r = s.rtc;
-    if (r == null) return s.t('status.helper.none');
-    if (r.call.phase == CallPhase.active) return s.t('status.helper.onCall', {'name': r.call.operatorName});
-    return r.operatorsOnline > 0 ? s.t('status.helper.online') : s.t('status.helper.none');
-  }
-
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
-    final r = s.rtc;
-    final call = r?.call ?? const CallInfo();
-    final tt = Theme.of(context).textTheme;
     final on = s.assistanceOn;
+    final call = s.rtc?.call ?? const CallInfo();
+    final showCallPanel =
+        on && (call.phase == CallPhase.active || (call.phase == CallPhase.ringing && call.initiator == 'phone'));
     final preview = on ? widget.preview?.call(context, s) : null;
-    return ScreenScaffold(
-      title: s.t('home.title'),
-      actions: [
-        IconButton(
-          tooltip: s.t('settings.title'),
-          iconSize: 32,
-          icon: const Icon(Icons.settings),
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
-        ),
-      ],
-      children: [
-        // status list: each line is one screen-reader item, e.g. "Microphone: off"
-        Semantics(
-          container: true,
-          label: s.t('status.title'),
-          child: Card(
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final labels = <String>[];
+    String l(String key, [Map<String, Object?> args = const {}]) {
+      final v = s.t(key, args);
+      labels.add(v);
+      return v;
+    }
+
+    final body = !on
+        ? _OffLayout(state: s, l: l)
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (s.lastObstacle != null) _ObstacleBanner(text: s.lastObstacle!),
+              _StatusBanner(state: s, preview: preview, l: l),
+              const SizedBox(height: 12),
+              Expanded(
+                child: showCallPanel ? _CallPanel(state: s, l: l) : _VoiceButton(state: s, l: l),
+              ),
+              const SizedBox(height: 12),
+              if (s.lastAnswer != null) _AnswerStrip(state: s, l: l),
+              Row(
                 children: [
-                  for (final (k, v) in [
-                    ('status.connection', _connText(s)),
-                    ('status.camera', (r != null && on) ? s.t('common.on') : s.t('common.off')),
-                    ('status.mic', _micText(s)),
-                    ('status.helper', _helperText(s)),
-                  ])
-                    MergeSemantics(child: Text('${s.t(k)}: $v', style: tt.titleMedium)),
+                  Expanded(
+                    child: BigButton(
+                      height: kRowTarget,
+                      icon: Icons.replay,
+                      label: l('live.repeat'),
+                      onPressed: s.lastAnswer == null ? null : s.repeatAnswer,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: BigButton(
+                      height: kRowTarget,
+                      icon: Icons.support_agent,
+                      label: l('call.speak'),
+                      hint: s.t('call.speakHint'),
+                      onPressed: call.phase == CallPhase.idle ? s.requestCall : null,
+                    ),
+                  ),
                 ],
               ),
+              const SizedBox(height: 12),
+              BigButton(
+                danger: true,
+                icon: Icons.stop_circle,
+                label: l('live.stop'),
+                onPressed: () async {
+                  if (await _confirm(s.t('live.stop'), s.t('live.stopConfirm'), s.t('live.stopYes'))) {
+                    await s.stopAssistance();
+                  }
+                },
+              ),
+            ],
+          );
+    // what the screen reader may read aloud near the microphone: never mistaken for a question
+    s.uiLabels
+      ..clear()
+      ..addAll(labels);
+    return Scaffold(
+      appBar: AppBar(
+        title: Semantics(header: true, child: Text(s.t('app.title'))),
+        actions: [
+          IconButton(
+            tooltip: s.t('settings.title'),
+            iconSize: 34,
+            constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+            icon: const Icon(Icons.settings),
+            onPressed: () =>
+                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+          ),
+        ],
+      ),
+      // fills the screen on normal phones; scrolls instead of overflowing on very small ones / large fonts
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, box) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: box.maxHeight),
+              child: IntrinsicHeight(
+                child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), child: body),
+              ),
             ),
           ),
         ),
-        if (preview != null) ExcludeSemantics(child: SizedBox(height: 180, child: preview)),
-        if (!on) ...[
-          BigButton(
-            primary: true,
-            icon: Icons.videocam,
-            label: s.starting ? s.t('home.starting') : s.t('home.start'),
+      ),
+    );
+  }
+}
+
+class _OffLayout extends StatelessWidget {
+  const _OffLayout({required this.state, required this.l});
+  final AppState state;
+  final String Function(String key, [Map<String, Object?> args]) l;
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(l('home.off'), style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 12),
+        Expanded(
+          child: _GiantButton(
+            color: cs.primary,
+            onColor: cs.onPrimary,
+            icon: Icons.play_circle_fill,
+            label: s.starting ? l('home.starting') : l('home.start'),
             hint: s.t('home.startHint'),
-            onPressed: s.starting ? null : s.startAssistance,
+            onTap: s.starting ? null : s.startAssistance,
           ),
-          Text(s.t('live.screenOn'), style: tt.bodyLarge),
-        ] else ...[
-          if (call.phase != CallPhase.idle && !(call.phase == CallPhase.ringing && call.initiator == 'operator'))
-            _CallRegion(state: s),
-          BigButton(
-            primary: true,
-            icon: s.askPhase == AskPhase.listening ? Icons.send : Icons.mic,
-            label: s.askPhase == AskPhase.listening ? s.t('ask.buttonStop') : s.t('ask.button'),
-            hint: s.t('ask.hint'),
-            onPressed: (s.askPhase == AskPhase.transcribing || s.askPhase == AskPhase.answering) ? null : s.toggleAsk,
-          ),
-          Semantics(liveRegion: true, child: Text(_phaseText(s), style: tt.titleMedium)),
-          if (s.lastAnswer != null) _AnswerCard(state: s),
-          if (call.phase == CallPhase.idle)
-            BigButton(
-              icon: Icons.support_agent,
-              label: s.t('call.speak'),
-              hint: s.t('call.speakHint'),
-              onPressed: s.requestCall,
-            ),
-          if (s.lastAnswer != null)
-            BigButton(icon: Icons.replay, label: s.t('live.repeatAnswer'), onPressed: s.repeatAnswer),
-          BigButton(
-            icon: showMore ? Icons.expand_less : Icons.expand_more,
-            label: s.t('live.more'),
-            selected: showMore,
-            onPressed: () => setState(() => showMore = !showMore),
-          ),
-          if (showMore) ...[
-            TextField(
-              controller: question,
-              textInputAction: TextInputAction.send,
-              onSubmitted: (v) {
-                s.askText(v);
-                question.clear();
-              },
-              decoration: InputDecoration(
-                labelText: s.t('ask.textLabel'),
-                hintText: s.t('ask.textPlaceholder'),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            BigButton(
-              label: s.t('ask.send'),
-              onPressed: () {
-                s.askText(question.text);
-                question.clear();
-              },
-            ),
-          ],
-          BigButton(
-            danger: true,
-            icon: Icons.stop_circle,
-            label: s.t('live.stop'),
-            onPressed: () async {
-              if (await _confirm(s.t('live.stop'), s.t('live.stopConfirm'), s.t('live.stopYes'))) {
-                await s.stopAssistance();
-              }
-            },
-          ),
-        ],
+        ),
+        const SizedBox(height: 12),
+        HearInstructionsButton(text: s.t('home.instructions'), label: l('home.howItWorks')),
+        const SizedBox(height: 8),
+        Text(s.t('live.screenOn'), style: tt.bodyLarge),
       ],
     );
   }
 }
 
-class _AnswerCard extends StatelessWidget {
-  const _AnswerCard({required this.state});
+class _GiantButton extends StatelessWidget {
+  const _GiantButton({
+    required this.color,
+    required this.onColor,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.hint,
+    this.semanticsPrefix,
+  });
+  final Color color, onColor;
+  final IconData icon;
+  final String label;
+  final String? hint, semanticsPrefix;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: semanticsPrefix == null ? label : '$semanticsPrefix. $label',
+      hint: hint,
+      excludeSemantics: true,
+      child: Material(
+        color: onTap == null ? color.withValues(alpha: 0.55) : color,
+        borderRadius: BorderRadius.circular(32),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(32),
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 160),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 96, color: onColor),
+                  const SizedBox(height: 16),
+                  Text(
+                    label,
+                    textAlign: TextAlign.center,
+                    style: tt.headlineMedium?.copyWith(color: onColor, fontWeight: FontWeight.w700),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusBanner extends StatelessWidget {
+  const _StatusBanner({required this.state, required this.preview, required this.l});
   final AppState state;
+  final Widget? preview;
+  final String Function(String key, [Map<String, Object?> args]) l;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final r = s.rtc;
+    final conn = r == null
+        ? null
+        : switch (r.state) {
+            RtcState.reconnecting => s.t('status.conn.reconnecting', {'n': r.attempt, 'max': r.maxAttempts}),
+            RtcState.connecting || RtcState.idle => s.t('status.conn.connecting'),
+            RtcState.failed => s.t('status.conn.failed'),
+            _ => null,
+          };
+    final (title, icon) = switch (s.voice) {
+      VoicePhase.listening => (l('voice.phase.listening'), Icons.hearing),
+      VoicePhase.hearing => (l('voice.phase.hearing'), Icons.graphic_eq),
+      VoicePhase.thinking => (l('voice.phase.thinking'), Icons.hourglass_top),
+      VoicePhase.speaking => (l('voice.phase.speaking'), Icons.record_voice_over),
+      VoicePhase.paused => (l('voice.phase.paused'), Icons.pause_circle),
+      VoicePhase.inCall => (l('voice.phase.inCall'), Icons.call),
+      VoicePhase.micDenied => (l('voice.phase.micDenied'), Icons.mic_off),
+      VoicePhase.off => (conn ?? s.t('status.conn.connecting'), Icons.sync),
+    };
+    final sub = switch (s.voice) {
+      VoicePhase.thinking when s.lastHeard != null => s.t('voice.sub.heard', {'q': s.lastHeard}),
+      VoicePhase.listening || VoicePhase.hearing => s.t('voice.sub.listening'),
+      VoicePhase.paused => s.t('voice.sub.paused'),
+      VoicePhase.micDenied => s.t('voice.sub.micDenied'),
+      VoicePhase.inCall => s.t('voice.sub.inCall'),
+      _ => null,
+    };
+    final helper = r == null
+        ? null
+        : r.operatorsOnline > 0
+        ? s.t('status.helper.online')
+        : s.t('status.helper.none');
+    final details = [
+      if (conn != null && s.voice != VoicePhase.off) '${s.t('status.connection')}: $conn',
+      if (helper != null) '${s.t('status.helper')}: $helper',
+      '${s.t('status.obstacle')}: ${s.obstacleCues ? s.t('common.on') : s.t('common.off')}',
+    ];
+    return Card(
+      margin: EdgeInsets.zero,
+      color: cs.secondaryContainer,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            ExcludeSemantics(child: Icon(icon, size: 40, color: cs.onSecondaryContainer)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: MergeSemantics(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSecondaryContainer),
+                    ),
+                    if (sub != null)
+                      Text(
+                        sub,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: tt.titleMedium?.copyWith(color: cs.onSecondaryContainer),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(details.join(' · '), style: tt.bodyMedium?.copyWith(color: cs.onSecondaryContainer)),
+                  ],
+                ),
+              ),
+            ),
+            if (preview != null) ...[
+              const SizedBox(width: 10),
+              ExcludeSemantics(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(width: 64, height: 96, child: preview),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _VoiceButton extends StatelessWidget {
+  const _VoiceButton({required this.state, required this.l});
+  final AppState state;
+  final String Function(String key, [Map<String, Object?> args]) l;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final amber = const Color(0xFFF2B33D);
+    final navyInk = const Color(0xFF0E1A2B);
+    final (label, hint, icon, bg, fg) = switch (s.voice) {
+      VoicePhase.speaking => (
+        l('voice.btn.stopTalking'),
+        s.t('voice.btn.hint.stopTalking'),
+        Icons.stop_circle,
+        amber,
+        navyInk,
+      ),
+      VoicePhase.thinking => (l('voice.btn.cancel'), s.t('voice.btn.hint.cancel'), Icons.close, cs.outline, cs.surface),
+      VoicePhase.listening || VoicePhase.hearing => (
+        l('voice.btn.pause'),
+        s.t('voice.btn.hint.pause'),
+        s.voice == VoicePhase.hearing ? Icons.graphic_eq : Icons.mic,
+        dark ? amber : cs.primary,
+        dark ? navyInk : cs.onPrimary,
+      ),
+      VoicePhase.paused || VoicePhase.micDenied => (
+        l('voice.btn.resume'),
+        s.t('voice.btn.hint.resume'),
+        Icons.mic_none,
+        dark ? amber : cs.primary,
+        dark ? navyInk : cs.onPrimary,
+      ),
+      VoicePhase.off || VoicePhase.inCall => (
+        l('voice.btn.resume'),
+        s.t('voice.btn.hint.resume'),
+        Icons.mic_none,
+        cs.outline,
+        cs.surface,
+      ),
+    };
+    final title = switch (s.voice) {
+      VoicePhase.listening => s.t('voice.phase.listening'),
+      VoicePhase.hearing => s.t('voice.phase.hearing'),
+      VoicePhase.thinking => s.t('voice.phase.thinking'),
+      VoicePhase.speaking => s.t('voice.phase.speaking'),
+      VoicePhase.paused => s.t('voice.phase.paused'),
+      VoicePhase.micDenied => s.t('voice.phase.micDenied'),
+      _ => null,
+    };
+    return _GiantButton(
+      color: bg,
+      onColor: fg,
+      icon: icon,
+      label: label,
+      hint: hint,
+      semanticsPrefix: title,
+      onTap: s.voice == VoicePhase.off || s.voice == VoicePhase.inCall ? null : s.mainAction,
+    );
+  }
+}
+
+class _AnswerStrip extends StatelessWidget {
+  const _AnswerStrip({required this.state, required this.l});
+  final AppState state;
+  final String Function(String key, [Map<String, Object?> args]) l;
   @override
   Widget build(BuildContext context) {
     final a = state.lastAnswer!;
     final tt = Theme.of(context).textTheme;
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: MergeSemantics(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Semantics(
-              header: true,
-              child: Text(
-                a.abstained ? '${state.t('answer.title')} — ${state.t('answer.uncertain')}' : state.t('answer.title'),
-                style: tt.titleLarge,
-              ),
+            Text(
+              a.abstained
+                  ? '${state.t('live.lastAnswer')} (${state.t('answer.uncertain')})'
+                  : state.t('live.lastAnswer'),
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
             ),
-            if (state.lastQuestion != null)
-              Text(state.t('ask.youAsked', {'q': state.lastQuestion}), style: tt.bodyLarge),
-            const SizedBox(height: 8),
-            Text(a.text, style: tt.headlineSmall),
+            Text(a.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: tt.titleLarge),
             if (state.answerVoiceMissing) Text(state.t('answer.noVoice'), style: tt.bodyMedium),
           ],
         ),
@@ -585,46 +818,97 @@ class _AnswerCard extends StatelessWidget {
   }
 }
 
-class _CallRegion extends StatelessWidget {
-  const _CallRegion({required this.state});
+class _ObstacleBanner extends StatelessWidget {
+  const _ObstacleBanner({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    // announced (assertive) and spoken by AppState already; here only for low vision
+    child: ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF2B33D),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF0E1A2B), width: 3),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.warning_amber_rounded, size: 40, color: Color(0xFF0E1A2B)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                text,
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(color: const Color(0xFF0E1A2B), fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CallPanel extends StatelessWidget {
+  const _CallPanel({required this.state, required this.l});
   final AppState state;
+  final String Function(String key, [Map<String, Object?> args]) l;
   @override
   Widget build(BuildContext context) {
     final r = state.rtc!;
     final c = r.call;
     final tt = Theme.of(context).textTheme;
+    final cs = Theme.of(context).colorScheme;
     final ringingOut = c.phase == CallPhase.ringing && c.initiator == 'phone';
     return Semantics(
       container: true,
-      label: state.t('call.activeWith', {'who': c.operatorName}),
+      label: ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
       child: Card(
-        color: Theme.of(context).colorScheme.secondaryContainer,
+        margin: EdgeInsets.zero,
+        color: cs.secondaryContainer,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
-                style: tt.titleLarge,
+              ExcludeSemantics(
+                child: Text(
+                  ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
+                  style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               if (ringingOut)
-                BigButton(danger: true, icon: Icons.call_end, label: state.t('call.cancel'), onPressed: state.endCall)
+                Expanded(
+                  child: BigButton(
+                    primary: true,
+                    danger: true,
+                    icon: Icons.call_end,
+                    label: l('call.cancel'),
+                    onPressed: state.endCall,
+                  ),
+                )
               else ...[
-                BigButton(
-                  icon: r.userMuted ? Icons.mic : Icons.mic_off,
-                  label: r.userMuted ? state.t('call.unmute') : state.t('call.mute'),
-                  selected: r.userMuted,
-                  onPressed: state.toggleMute,
+                Expanded(
+                  child: BigButton(
+                    icon: r.userMuted ? Icons.mic : Icons.mic_off,
+                    label: r.userMuted ? l('call.unmute') : l('call.mute'),
+                    selected: r.userMuted,
+                    onPressed: state.toggleMute,
+                  ),
                 ),
                 const SizedBox(height: 12),
-                BigButton(
-                  primary: true,
-                  danger: true,
-                  icon: Icons.call_end,
-                  label: state.t('call.end'),
-                  onPressed: state.endCall,
+                Expanded(
+                  child: BigButton(
+                    primary: true,
+                    danger: true,
+                    icon: Icons.call_end,
+                    label: l('call.end'),
+                    onPressed: state.endCall,
+                  ),
                 ),
               ],
             ],
@@ -724,6 +1008,7 @@ class SettingsScreen extends StatelessWidget {
     return ScreenScaffold(
       title: s.t('settings.title'),
       children: [
+        HearInstructionsButton(text: s.t('voice.help'), label: s.t('home.howItWorks')),
         Semantics(header: true, child: Text(s.t('settings.language'), style: tt.titleLarge)),
         BigButton(
           label: 'English',
@@ -736,6 +1021,12 @@ class SettingsScreen extends StatelessWidget {
           selected: s.lang == Lang.fr,
           primary: s.lang == Lang.fr,
           onPressed: () => s.chooseLanguage(Lang.fr),
+        ),
+        SwitchListTile(
+          value: s.obstacleCues,
+          onChanged: s.setObstacleCues,
+          title: Text(s.t('settings.obstacle'), style: tt.titleMedium),
+          subtitle: Text(s.t('settings.obstacleHint')),
         ),
         SwitchListTile(
           value: s.speakAnswers,

@@ -70,7 +70,7 @@ enum RtcError { auth, forbidden, sessionMissing, sessionEnded, busy, unreachable
 
 enum CallPhase { idle, ringing, active }
 
-enum CallMic { off, starting, on, muted, pausedForAi, denied }
+enum CallMic { off, starting, on, muted, denied }
 
 @immutable
 class CallInfo {
@@ -117,6 +117,13 @@ class CallErrorEvent extends RtcEvent {
 }
 
 class CallMicDenied extends RtcEvent {}
+
+/// The laptop saw the image expand quickly (looming): something may be close. An attention cue only.
+class ObstacleWarning extends RtcEvent {
+  ObstacleWarning(this.position, this.ttcS);
+  final String position; // left | ahead | right
+  final double ttcS;
+}
 
 const Map<int, RtcError> fatalCloseCodes = {
   4401: RtcError.auth,
@@ -177,12 +184,23 @@ class RtcController extends ChangeNotifier {
   bool _stopped = false;
   bool _callConsented = false;
   bool _userMuted = false;
-  bool _aiPaused = false;
+  bool _obstacleCues = false;
   bool _signalingOpen = false;
   Timer? _retry, _ping, _connectTimer, _disconnectTimer;
   DateTime _lastPong = DateTime.now();
 
   bool get callConsented => _callConsented;
+  bool get obstacleCues => _obstacleCues;
+
+  /// Awaited just before the call microphone is opened: the hands-free listener releases the microphone
+  /// (Android cannot reliably give it to two recorders at once).
+  Future<void> Function()? beforeCallMic;
+
+  /// Opt-in obstacle cues (sent again after every reconnect, because the server forgets it with the socket).
+  void setObstacleCues(bool on) {
+    _obstacleCues = on;
+    if (_signalingOpen) _sendJson({'type': 'obstacle_cues', 'enabled': on});
+  }
 
   void _set(void Function() f) {
     f();
@@ -352,6 +370,7 @@ class RtcController extends ChangeNotifier {
         if (d['call'] is Map) _updateCall(Map<String, dynamic>.from(d['call'] as Map));
         _lastPong = DateTime.now();
         _startHeartbeat();
+        if (_obstacleCues) _sendJson({'type': 'obstacle_cues', 'enabled': true});
         await _negotiate();
       case 'answer':
         final pc = _pc;
@@ -368,6 +387,10 @@ class RtcController extends ChangeNotifier {
         _set(() => operatorsOnline = max(0, (d['operators'] as num?)?.toInt() ?? 0));
       case 'pong':
         _lastPong = DateTime.now();
+      case 'obstacle':
+        final pos = d['position'];
+        final ttc = d['ttc_s'];
+        if (_obstacleCues && pos is String && ttc is num) _emit(ObstacleWarning(pos, ttc.toDouble()));
       case 'error':
         if (d['code'] == 'call_not_allowed') {
           final msg = '${d['message'] ?? ''}';
@@ -555,31 +578,16 @@ class RtcController extends ChangeNotifier {
     _applyMic();
   }
 
-  /// While the user records an AI question during a call, the call microphone is released (on Android two
-  /// recorders cannot share the microphone reliably) and the helper is told; it is re-attached afterwards.
-  Future<void> pauseCallMicForAi(bool paused) async {
-    if (_aiPaused == paused) return;
-    _aiPaused = paused;
-    if (call.phase == CallPhase.active) _sendJson({'type': 'mute', 'muted': paused || _userMuted});
-    if (paused) {
-      await _pc?.detachCallMic();
-      if (callMic != CallMic.off && callMic != CallMic.denied) _set(() => callMic = CallMic.pausedForAi);
-    } else if (call.phase == CallPhase.active && _callConsented) {
-      _set(() => callMic = CallMic.off);
-      await _openCallMic();
-    }
-  }
-
   /// Duck the helper's voice while the app speaks an answer or status.
   void duckHelper(bool ducked) => _pc?.setRemoteVolume(ducked ? 0.25 : 1.0);
 
   bool get userMuted => _userMuted;
 
   void _applyMic() {
-    final off = _userMuted || _aiPaused;
+    final off = _userMuted;
     _pc?.setCallMicEnabled(!off);
     if (callMic != CallMic.off && callMic != CallMic.denied && callMic != CallMic.starting) {
-      _set(() => callMic = _aiPaused ? CallMic.pausedForAi : (_userMuted ? CallMic.muted : CallMic.on));
+      _set(() => callMic = _userMuted ? CallMic.muted : CallMic.on);
     }
     if (call.phase == CallPhase.active) _sendJson({'type': 'mute', 'muted': off});
   }
@@ -588,6 +596,12 @@ class RtcController extends ChangeNotifier {
     final pc = _pc;
     if (pc == null || callMic == CallMic.starting || callMic == CallMic.on || callMic == CallMic.muted) return;
     _set(() => callMic = CallMic.starting);
+    final hook = beforeCallMic;
+    if (hook != null) {
+      try {
+        await hook();
+      } catch (_) {}
+    }
     final ok = await pc.attachCallMic();
     // the call may have ended (or the user declined/stopped) while the permission prompt was open
     if (_stopped || call.phase != CallPhase.active || !_callConsented || _pc != pc) {
@@ -609,7 +623,6 @@ class RtcController extends ChangeNotifier {
     if (pc != null) await pc.detachCallMic();
     if (resetMute) {
       _userMuted = false;
-      _aiPaused = false;
     }
     if (callMic != CallMic.off) _set(() => callMic = CallMic.off);
   }

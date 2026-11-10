@@ -19,6 +19,10 @@ class FakeServer {
   String pairCode = '123456';
   bool down = false;
 
+  /// What "Whisper" hears in the next clip, and whether the laptop calls it noise.
+  String heard = 'What does the sign say?';
+  bool noiseOnly = false;
+
   late final MockClient client = MockClient((req) async {
     requests.add(req);
     if (down) throw const SocketException('unreachable');
@@ -31,6 +35,21 @@ class FakeServer {
     }
     if (p == '/api/v1/sessions' && req.method == 'POST') {
       return http.Response(jsonEncode({'id': 's1', 'language': 'en', 'status': 'created'}), 201);
+    }
+    if (p == '/api/v1/questions/transcribe') {
+      return http.Response(
+        jsonEncode({
+          'text': noiseOnly ? '' : heard,
+          'noise_only': noiseOnly,
+          'language': 'en',
+          'language_probability': null,
+          'duration_s': 1.0,
+          'asr_ms': 420.0,
+          'model': 'faster-whisper-small(int8)',
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
     }
     if (p == '/api/v1/questions' && req.method == 'POST') {
       final b = jsonDecode(req.body) as Map;
@@ -54,6 +73,9 @@ class FakeServer {
     if (p == '/api/v1/sessions/s1/end') return http.Response(jsonEncode({'id': 's1', 'status': 'ended'}), 200);
     return http.Response('{}', 404);
   });
+
+  Iterable<http.Request> get transcribes => requests.where((r) => r.url.path == '/api/v1/questions/transcribe');
+  Iterable<http.Request> get questions => requests.where((r) => r.url.path == '/api/v1/questions');
 }
 
 class Harness {
@@ -63,7 +85,8 @@ class Harness {
   final media = FakeMedia();
   final channel = FakeChannel();
   final speaker = FakeSpeaker();
-  final recorder = FakeRecorder();
+  final mic = FakeMic();
+  final haptics = <Haptic>[];
   late final AppState state = AppState(
     store: store,
     apiFactory: (url, token) => Api(baseUrl: url, client: server.client, token: token),
@@ -75,14 +98,18 @@ class Harness {
       channelFactory: (_) async => channel,
     ),
     speaker: speaker,
-    recorder: recorder,
+    mic: mic,
+    haptic: (k) async => haptics.add(k),
+    echoTail: Duration.zero,
+    thinkingCueAfter: const Duration(minutes: 5),
   );
 }
 
 const paired = {
   'lang': 'en',
   'langChosen': '1',
-  'consented': '1',
+  'consented2': '1',
+  'obstacleChosen': '1',
   'token': 'tok-1',
   'server': 'https://192.168.1.20:8443',
 };
@@ -97,7 +124,7 @@ Future<Harness> boot(WidgetTester tester, {Map<String, String>? store}) async {
 
 /// Polls in REAL time (inside runAsync) until [cond] holds.
 Future<void> until(bool Function() cond, {String what = 'condition'}) async {
-  for (var i = 0; i < 200; i++) {
+  for (var i = 0; i < 300; i++) {
     if (cond()) return;
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
@@ -130,7 +157,19 @@ Future<void> startLive(WidgetTester tester, Harness h) async {
     await h.channel.receive(ready());
     await until(() => h.media.peers.isNotEmpty, what: 'peer connection');
     h.media.peer.state!('connected');
-    await until(() => h.speaker.spoken.isNotEmpty, what: 'connected announcement');
+    await until(() => h.mic.running && h.state.voice == VoicePhase.listening, what: 'hands-free listening');
+  });
+}
+
+/// Someone speaks near the phone; waits until the app has handled it (answer, command or silence).
+Future<void> speak(WidgetTester tester, Harness h, String heard, {bool noise = false}) async {
+  h.server.heard = heard;
+  h.server.noiseOnly = noise;
+  final before = h.server.transcribes.length;
+  await act(tester, () async {
+    await h.mic.say();
+    await until(() => h.server.transcribes.length > before, what: 'clip sent for transcription');
+    await until(() => h.state.voice != VoicePhase.thinking, what: 'utterance handled');
   });
 }
 
@@ -139,7 +178,7 @@ void main() {
     expect(missingFrenchKeys(), isEmpty);
   });
 
-  testWidgets('first launch: language -> consent (tick required) -> typed pairing code (no QR needed)', (tester) async {
+  testWidgets('first launch: language -> consent -> obstacle choice (off unless chosen) -> pairing', (tester) async {
     final h = await boot(tester);
     expect(find.text('Choose your language'), findsOneWidget);
     expect(find.text('Hear instructions'), findsOneWidget);
@@ -147,13 +186,25 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Before you start'), findsOneWidget);
+    expect(find.textContaining('the microphone listens so you can simply speak your question'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Accept and continue'), 200);
+    await tester.ensureVisible(find.text('Accept and continue'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Accept and continue'));
     await tester.pumpAndSettle();
     expect(find.text('Please tick the box to agree before continuing.'), findsOneWidget);
     await tester.tap(find.text('I understand and agree to these terms'));
     await tester.tap(find.text('Accept and continue'));
     await tester.pumpAndSettle();
+
+    expect(find.text('Obstacle warnings'), findsOneWidget);
+    expect(find.textContaining('It never tells you that the way is clear'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Not now'), 200);
+    await tester.ensureVisible(find.text('Not now'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Not now'));
+    await tester.pumpAndSettle();
+    expect(h.state.obstacleCues, isFalse);
 
     expect(find.text('Pair this phone'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Laptop address'), 'https://192.168.1.20:8443');
@@ -175,10 +226,21 @@ void main() {
     expect(h.store.data['token'], 'tok-1');
     expect(find.text('Start assistance'), findsOneWidget);
     expect(h.media.camera, isFalse, reason: 'camera never starts without the user pressing Start assistance');
+    expect(h.mic.starts, 0, reason: 'microphone never starts without the user pressing Start assistance');
+  });
+
+  testWidgets('people who accepted the old consent (mic only on request) are asked again', (tester) async {
+    await boot(
+      tester,
+      store: {...paired}
+        ..remove('consented2')
+        ..['consented'] = '1',
+    );
+    expect(find.text('Before you start'), findsOneWidget);
   });
 
   testWidgets('unreachable laptop gives a plain explanation', (tester) async {
-    final h = await boot(tester, store: {'lang': 'en', 'langChosen': '1', 'consented': '1'});
+    final h = await boot(tester, store: {'lang': 'en', 'langChosen': '1', 'consented2': '1', 'obstacleChosen': '1'});
     h.server.down = true;
     await tester.enterText(find.widgetWithText(TextField, 'Laptop address'), 'https://10.0.0.9:8443');
     await tester.enterText(find.widgetWithText(TextField, 'Pairing code'), '123456');
@@ -188,80 +250,156 @@ void main() {
     expect(find.textContaining('Cannot reach the laptop'), findsOneWidget);
   });
 
-  testWidgets('French: onboarding text and the assistance screen are in French', (tester) async {
+  testWidgets('French: the assistance screen is in French', (tester) async {
     await boot(tester, store: {...paired, 'lang': 'fr'});
     expect(find.text('Démarrer l’assistance'), findsOneWidget);
-    expect(find.textContaining('Micro: éteint'), findsOneWidget);
+    expect(find.text('Assistance désactivée'), findsOneWidget);
+    expect(find.text('Comment ça marche'), findsOneWidget);
   });
 
-  testWidgets('Start assistance -> live; status list; Ask AI (typed) answer spoken ONCE', (tester) async {
+  testWidgets('hands-free: no Ask button, no text box; speaking a question gets ONE spoken answer', (tester) async {
     final h = await boot(tester, store: paired);
-    expect(find.text('Microphone: off'), findsOneWidget);
+    expect(h.mic.starts, 0);
     await startLive(tester, h);
-    expect(find.text('Connection: connected'), findsOneWidget);
-    expect(find.text('Camera: on'), findsOneWidget);
-    expect(h.speaker.spoken, contains('Camera connected. You can ask a question or request a person.'));
-    expect(find.text('Ask AI'), findsOneWidget);
-    expect(find.text('Speak to a person'), findsOneWidget);
+    expect(
+      h.speaker.spoken,
+      contains('Camera connected. I am listening: just ask your question. Say help to hear what you can say.'),
+    );
+    expect(find.byType(TextField), findsNothing, reason: 'no typed questions');
+    expect(find.text('Ask AI'), findsNothing);
+    expect(find.text('Listening'), findsOneWidget);
+    expect(find.text('Pause listening'), findsOneWidget);
 
-    await tester.tap(find.text('More options'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Type a question'), 'What does the sign say?');
-    await tester.runAsync(() async {
-      await tester.tap(find.text('Send question'));
+    await speak(tester, h, 'What does the sign say?');
+    final clip = h.server.transcribes.single;
+    expect(clip.headers['Authorization'], 'Bearer tok-1');
+    final body = latin1.decode(clip.bodyBytes);
+    expect(body, contains('audio/wav'));
+    expect(body, contains('RIFF'));
+    final ask = jsonDecode(h.server.questions.single.body) as Map;
+    expect(ask['text'], 'What does the sign say?');
+    expect(ask['input_mode'], 'voice');
+    expect(h.speaker.spoken.where((s) => s == 'The sign says: EXIT.'), hasLength(1));
+    expect(h.haptics, contains(Haptic.heard));
+    expect(find.text('The sign says: “EXIT”.'), findsOneWidget);
+    expect(h.state.voice, VoicePhase.listening, reason: 'back to listening after the answer');
+  });
+
+  testWidgets('background noise / Whisper "Thank you." is ignored silently: no question, nothing said', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    final spokenBefore = h.speaker.spoken.length;
+    await speak(tester, h, '', noise: true);
+    expect(h.server.questions, isEmpty);
+    expect(h.speaker.spoken.length, spokenBefore);
+    expect(h.state.ignoredNoise, 1);
+    expect(h.state.voice, VoicePhase.listening);
+  });
+
+  testWidgets('the app never answers its own voice (echo of what it just said)', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Camera connected. I am listening, just ask your question.');
+    expect(h.server.questions, isEmpty);
+    expect(h.state.ignoredNoise, 1);
+  });
+
+  testWidgets('while the app talks, the microphone input is ignored; the big button stops it', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.speaker.hold = true;
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.state.voice == VoicePhase.speaking, what: 'answer being spoken');
+    });
+    expect(find.text('Stop talking'), findsOneWidget);
+    final clips = h.server.transcribes.length;
+    await act(tester, () async {
+      await h.mic.say(); // the loudspeaker heard by the microphone
       await pump();
     });
-    await tester.runAsync(pump);
-    await tester.pumpAndSettle();
-    expect(find.text('The sign says: “EXIT”.'), findsOneWidget);
-    expect(h.speaker.spoken.where((s) => s == 'The sign says: EXIT.'), hasLength(1));
-    final ask = h.server.requests.firstWhere((r) => r.url.path == '/api/v1/questions');
-    expect(jsonDecode(ask.body), containsPair('input_mode', 'text'));
-    expect(ask.headers['Authorization'], 'Bearer tok-1');
-
-    await tester.scrollUntilVisible(find.text('Repeat last answer'), 200);
-    await tester.runAsync(() => tester.tap(find.text('Repeat last answer')));
-    await tester.runAsync(pump);
-    expect(h.speaker.spoken.where((s) => s == 'The sign says: EXIT.'), hasLength(2));
+    expect(h.server.transcribes.length, clips, reason: 'nothing sent while the app is speaking');
+    await act(tester, () async {
+      await tester.tap(find.text('Stop talking'));
+      await until(() => h.state.voice == VoicePhase.listening, what: 'listening again');
+    });
+    expect(h.speaker.stops, greaterThan(0));
+    h.speaker.hold = false;
   });
 
-  testWidgets('"Speak answers" off: the answer is left to the screen reader, not spoken by the app', (tester) async {
-    final h = await boot(tester, store: {...paired, 'speakAnswers': '0'});
+  testWidgets('voice commands: repeat, pause; the big button resumes listening', (tester) async {
+    final h = await boot(tester, store: paired);
     await startLive(tester, h);
-    final said = <String>[];
-    h.state.announcements.listen((a) => said.add(a.text));
-    await tester.runAsync(() => h.state.askText('What does the sign say?'));
-    await tester.pumpAndSettle();
-    expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')));
-    expect(said, contains('The sign says: “EXIT”.'));
+    await speak(tester, h, 'What does the sign say?');
+    await speak(tester, h, 'Repeat, please.');
+    expect(h.server.questions, hasLength(1), reason: 'a command is not sent to the AI');
+    expect(h.speaker.spoken.where((s) => s == 'The sign says: EXIT.'), hasLength(2));
+
+    await speak(tester, h, 'Pause listening');
+    expect(h.mic.running, isFalse);
+    expect(h.state.voice, VoicePhase.paused);
+    expect(find.text('Listen again'), findsOneWidget);
+    expect(h.speaker.spoken.last, 'Listening paused. Tap the big button to listen again.');
+
+    await act(tester, () async {
+      await tester.tap(find.text('Listen again'));
+      await until(() => h.mic.running, what: 'microphone back on');
+    });
+    expect(h.state.voice, VoicePhase.listening);
   });
 
-  testWidgets('incoming call dialog: named, decline/accept, microphone only after Accept', (tester) async {
+  testWidgets('a question that only contains a command word still goes to the AI', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Can you help me read this sign?');
+    expect(h.server.questions, hasLength(1));
+  });
+
+  testWidgets('"help" explains what can be said, in the chosen language', (tester) async {
+    final h = await boot(tester, store: {...paired, 'lang': 'fr'});
+    await act(tester, () async {
+      await tester.tap(find.text('Démarrer l’assistance'));
+      await until(() => h.channel.sent.isNotEmpty);
+      await h.channel.receive(ready());
+      await until(() => h.media.peers.isNotEmpty);
+      h.media.peer.state!('connected');
+      await until(() => h.mic.running && h.state.voice == VoicePhase.listening);
+    });
+    await speak(tester, h, 'Aide');
+    expect(h.speaker.spoken.last, startsWith('Posez simplement votre question à voix haute'));
+  });
+
+  testWidgets('incoming call: listening mic released BEFORE the call mic; "accept" by voice; back after', (
+    tester,
+  ) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
     await tester.runAsync(() => h.channel.receive(callState('ringing', 'operator')));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Your helper wants to talk'), findsOneWidget);
-    expect(find.text('Accept or decline. Your microphone turns on only if you accept.'), findsOneWidget);
     expect(h.media.peer.attachCalls, 0);
 
-    await tester.tap(find.text('Accept'));
-    await tester.pump();
+    await speak(tester, h, 'Accept');
     expect(h.channel.ofType('call_accept'), hasLength(1));
-    await tester.runAsync(() => h.channel.receive(callState('active', 'operator')));
-    await tester.pumpAndSettle();
+    await act(tester, () async {
+      await h.channel.receive(callState('active', 'operator'));
+      await until(() => h.media.peer.micAttached, what: 'call mic');
+    });
+    expect(h.mic.running, isFalse, reason: 'the hands-free listener gave the microphone to the call');
     expect(find.byType(AlertDialog), findsNothing);
-    expect(h.media.peer.micAttached, isTrue);
-    expect(find.text('Microphone: on for call'), findsOneWidget);
     expect(find.text('End call'), findsOneWidget);
+    expect(h.state.voice, VoicePhase.inCall);
 
-    await tester.tap(find.text('End call'));
-    await tester.runAsync(pump);
-    await tester.runAsync(() => h.channel.receive(callState('idle', null, 'hangup:phone')));
-    await tester.pumpAndSettle();
+    await act(tester, () async {
+      await tester.tap(find.text('End call'));
+      await pump();
+      await h.channel.receive(callState('idle', null, 'hangup:phone'));
+      await until(() => h.mic.running, what: 'listening again after the call');
+    });
     expect(h.media.peer.micAttached, isFalse);
     expect(h.speaker.spoken, contains('The call has ended.'));
+    expect(h.state.voice, VoicePhase.listening);
   });
 
   testWidgets('missed call: dialog closes and the user is told', (tester) async {
@@ -275,10 +413,67 @@ void main() {
     expect(h.speaker.spoken, contains('You missed a call from your helper.'));
   });
 
-  testWidgets('Stop assistance asks for confirmation (Cancel first), then releases the camera', (tester) async {
+  testWidgets('obstacle cue: opted in -> vibration + spoken "may be" warning, throttled; off -> silent', (
+    tester,
+  ) async {
+    final h = await boot(tester, store: {...paired, 'obstacleCues': '1'});
+    await startLive(tester, h);
+    expect(h.channel.ofType('obstacle_cues').single['enabled'], isTrue);
+    await act(tester, () async {
+      await h.channel.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': 1.4});
+      await until(() => h.speaker.spoken.contains('Careful, something may be close ahead.'), what: 'warning');
+    });
+    expect(h.haptics, contains(Haptic.warning));
+    expect(find.text('Careful, something may be close ahead.'), findsOneWidget);
+    await act(tester, () => h.channel.receive({'type': 'obstacle', 'position': 'left', 'ttc_s': 1.2}));
+    expect(h.speaker.spoken.where((s) => s.startsWith('Careful')), hasLength(1), reason: 'throttled (3 s)');
+    expect(h.speaker.spoken.any((s) => s.toLowerCase().contains('safe') || s.contains('clear')), isFalse);
+
+    await speak(tester, h, 'Obstacle warnings off');
+    expect(h.channel.ofType('obstacle_cues').last['enabled'], isFalse);
+    expect(h.store.data['obstacleCues'], '0');
+    expect(h.speaker.spoken.last, 'Obstacle warnings off.');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 4))); // banner timer + throttle
+    await act(tester, () => h.channel.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': 1.0}));
+    expect(h.speaker.spoken.where((s) => s.startsWith('Careful')), hasLength(1), reason: 'switched off');
+  });
+
+  testWidgets('microphone permission denied: told plainly; the big button retries', (tester) async {
+    final h = await boot(tester, store: paired);
+    h.mic.permission = false;
+    await act(tester, () async {
+      await tester.tap(find.text('Start assistance'));
+      await until(() => h.channel.sent.isNotEmpty);
+      await h.channel.receive(ready());
+      await until(() => h.media.peers.isNotEmpty);
+      h.media.peer.state!('connected');
+      await until(() => h.state.voice == VoicePhase.micDenied, what: 'mic denied');
+    });
+    expect(find.text('Microphone blocked'), findsOneWidget);
+    expect(h.speaker.spoken, contains(startsWith('The microphone is blocked, so I cannot hear your questions.')));
+    h.mic.permission = true;
+    await act(tester, () async {
+      await tester.tap(find.text('Listen again'));
+      await until(() => h.mic.running, what: 'microphone on');
+    });
+    expect(h.state.voice, VoicePhase.listening);
+  });
+
+  testWidgets('"Speak answers" off: the answer is left to the screen reader, not spoken by the app', (tester) async {
+    final h = await boot(tester, store: {...paired, 'speakAnswers': '0'});
+    await startLive(tester, h);
+    final said = <String>[];
+    h.state.announcements.listen((a) => said.add(a.text));
+    await speak(tester, h, 'What does the sign say?');
+    expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')));
+    expect(said, contains('The sign says: “EXIT”.'));
+  });
+
+  testWidgets('Stop assistance asks for confirmation (Cancel first), then releases camera AND microphone', (
+    tester,
+  ) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
-    await tester.scrollUntilVisible(find.text('Stop assistance'), 200);
     await tester.tap(find.text('Stop assistance'));
     await tester.pumpAndSettle();
     expect(find.text('Stop assistance and end this session? The camera turns off and any call ends.'), findsOneWidget);
@@ -294,8 +489,8 @@ void main() {
       what: 'end session',
     );
     expect(h.media.camera, isFalse);
+    expect(h.mic.running, isFalse);
     expect(find.text('Start assistance'), findsOneWidget);
-    expect(h.server.requests.any((r) => r.url.path == '/api/v1/sessions/s1/end'), isTrue);
   });
 
   testWidgets('Erase my session: confirmation, then the deletion counts are announced', (tester) async {
@@ -313,28 +508,40 @@ void main() {
     expect(h.server.requests.any((r) => r.method == 'DELETE' && r.url.path == '/api/v1/sessions/s1'), isTrue);
   });
 
-  testWidgets('voice question: microphone permission denied suggests typing', (tester) async {
+  testWidgets('Settings: obstacle warnings can be switched on and off', (tester) async {
     final h = await boot(tester, store: paired);
-    await startLive(tester, h);
-    h.recorder.permission = false;
-    await tester.runAsync(() => tester.tap(find.text('Ask AI')));
-    await tester.runAsync(pump);
+    await tester.tap(find.byTooltip('Settings and privacy'));
     await tester.pumpAndSettle();
-    expect(find.text('Microphone blocked. You can type your question instead.'), findsWidgets);
-    expect(h.recorder.recording, isFalse);
+    await tester.scrollUntilVisible(find.text('Obstacle warnings'), 200);
+    await tester.runAsync(() => tester.tap(find.text('Obstacle warnings')));
+    await tester.pumpAndSettle();
+    expect(h.state.obstacleCues, isTrue);
+    expect(h.store.data['obstacleCues'], '1');
   });
 
-  testWidgets('touch targets are at least 48 dp; the main actions are 64 dp tall', (tester) async {
-    final h = await boot(tester, store: paired);
-    await startLive(tester, h);
-    for (final label in ['Ask AI', 'Speak to a person', 'More options']) {
-      final size = tester.getSize(
-        find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()).first,
-      );
-      expect(size.height, greaterThanOrEqualTo(64), reason: label);
-    }
-    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
-    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-    await expectLater(tester, meetsGuideline(textContrastGuideline));
-  });
+  for (final size in [const Size(320, 640), const Size(412, 915)]) {
+    testWidgets('blind-first layout at ${size.width.toInt()} dp: huge main button, big targets, no overflow', (
+      tester,
+    ) async {
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      addTearDown(tester.view.resetPhysicalSize);
+      final h = await boot(tester, store: paired);
+      final start = tester.getSize(find.bySemanticsLabel('Start assistance'));
+      expect(start.height, greaterThanOrEqualTo(160));
+      await startLive(tester, h);
+      final main = tester.getSize(find.bySemanticsLabel(RegExp('^Listening. Pause listening')));
+      expect(main.height, greaterThanOrEqualTo(160));
+      expect(main.width, greaterThanOrEqualTo(size.width - 40));
+      for (final label in ['Repeat', 'Speak to a person', 'Stop assistance']) {
+        final b = tester.getSize(
+          find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>()).first,
+        );
+        expect(b.height, greaterThanOrEqualTo(64), reason: label);
+      }
+      expect(tester.takeException(), isNull, reason: 'no layout overflow');
+      await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      await expectLater(tester, meetsGuideline(textContrastGuideline));
+    });
+  }
 }

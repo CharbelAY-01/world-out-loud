@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:world_out_loud/src/app_state.dart';
 import 'package:world_out_loud/src/l10n.dart';
 import 'package:world_out_loud/src/rtc/rtc_controller.dart';
 import 'package:world_out_loud/src/speech.dart';
+import 'package:world_out_loud/src/voice.dart';
 
 class FakeChannel implements SignalChannel {
   final _in = StreamController<String>();
@@ -145,6 +147,11 @@ class FakeSpeaker implements Speaker {
   final List<String> spoken = [];
   bool voice = true;
   bool _speaking = false;
+  int stops = 0;
+
+  /// When true, `speak` keeps "talking" until `stop()` (or [finish]) - to test interruption.
+  bool hold = false;
+  Completer<void>? _talk;
   void Function(bool)? _l;
   @override
   bool get speaking => _speaking;
@@ -157,28 +164,73 @@ class FakeSpeaker implements Speaker {
     spoken.add(text);
     _speaking = true;
     _l?.call(true);
+    if (hold) {
+      _talk = Completer<void>();
+      await _talk!.future;
+    }
     _speaking = false;
     _l?.call(false);
   }
 
-  @override
-  Future<void> stop() async => _speaking = false;
-}
-
-class FakeRecorder implements QuestionRecorder {
-  bool permission = true;
-  bool recording = false;
-  File? file;
-  @override
-  Future<bool> hasPermission() async => permission;
-  @override
-  Future<void> start() async => recording = true;
-  @override
-  Future<File?> stop() async {
-    recording = false;
-    return file;
+  void finish() {
+    final t = _talk;
+    _talk = null;
+    if (t != null && !t.isCompleted) t.complete();
   }
 
   @override
-  Future<void> cancel() async => recording = false;
+  Future<void> stop() async {
+    stops++;
+    finish();
+    _speaking = false;
+  }
+}
+
+/// Microphone double: the test pushes PCM (16 kHz mono, 16-bit LE) as if someone spoke near the phone.
+class FakeMic implements MicStream {
+  bool permission = true;
+  bool running = false;
+  int starts = 0;
+  StreamController<Uint8List>? _c;
+
+  @override
+  Future<bool> hasPermission() async => permission;
+
+  @override
+  Future<Stream<Uint8List>> start() async {
+    starts++;
+    running = true;
+    _c = StreamController<Uint8List>();
+    return _c!.stream;
+  }
+
+  @override
+  Future<void> stop() async {
+    running = false;
+    final c = _c;
+    _c = null;
+    await c?.close();
+  }
+
+  void emit(Uint8List pcm) => _c?.add(pcm);
+
+  /// Silence, a voiced stretch, then enough silence for the detector to close the utterance.
+  Future<void> say({double seconds = 0.8, int amplitude = 8000}) async {
+    emit(silencePcm(0.4));
+    emit(tonePcm(seconds, amplitude: amplitude));
+    emit(silencePcm(1.0));
+    await pump();
+  }
+}
+
+Uint8List silencePcm(double seconds, {int sampleRate = 16000}) => Uint8List((seconds * sampleRate).round() * 2);
+
+/// A 220 Hz tone stands in for a voice (the detector is energy based; real speech is tested on the phone).
+Uint8List tonePcm(double seconds, {int amplitude = 8000, double hz = 220, int sampleRate = 16000}) {
+  final n = (seconds * sampleRate).round();
+  final b = ByteData(n * 2);
+  for (var i = 0; i < n; i++) {
+    b.setInt16(i * 2, (amplitude * sin(2 * pi * hz * i / sampleRate)).round(), Endian.little);
+  }
+  return b.buffer.asUint8List();
 }

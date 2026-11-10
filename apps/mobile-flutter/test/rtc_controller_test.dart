@@ -129,19 +129,32 @@ void main() {
     expect(media.peer.remoteEnabled, isTrue);
   });
 
-  test('AI question during a call releases the call mic, tells the helper, then re-attaches it', () async {
+  test('the hands-free listener releases the microphone BEFORE the call mic opens', () async {
     await connect();
+    final order = <String>[];
+    c.beforeCallMic = () async => order.add('listener released (call mic attached: ${media.peer.micAttached})');
     c.requestCall();
     await ch.receive(callState('active', 'phone'));
+    expect(order, ['listener released (call mic attached: false)']);
     expect(media.peer.micAttached, isTrue);
-    await c.pauseCallMicForAi(true);
-    expect(media.peer.micAttached, isFalse);
-    expect(c.callMic, CallMic.pausedForAi);
-    expect(ch.ofType('mute').last['muted'], isTrue);
-    await c.pauseCallMicForAi(false);
-    expect(media.peer.micAttached, isTrue);
-    expect(c.callMic, CallMic.on);
-    expect(ch.ofType('mute').last['muted'], isFalse);
+  });
+
+  test('obstacle cues: opt-in sent to the server, re-sent after reconnect, warnings only while opted in', () async {
+    await connect();
+    expect(ch.ofType('obstacle_cues'), isEmpty, reason: 'OFF by default');
+    c.setObstacleCues(true);
+    expect(ch.ofType('obstacle_cues').last, {'type': 'obstacle_cues', 'enabled': true});
+    await ch.receive({'type': 'obstacle', 'position': 'ahead', 'ttc_s': 1.4});
+    final w = events.whereType<ObstacleWarning>().single;
+    expect((w.position, w.ttcS), ('ahead', 1.4));
+    c.setObstacleCues(false);
+    await ch.receive({'type': 'obstacle', 'position': 'left', 'ttc_s': 1.0});
+    expect(events.whereType<ObstacleWarning>(), hasLength(1), reason: 'ignored once switched off');
+    // a fresh signaling socket (reconnect) gets the opt-in again
+    c.setObstacleCues(true);
+    final before = ch.ofType('obstacle_cues').length;
+    await ch.receive(ready());
+    expect(ch.ofType('obstacle_cues').length, before + 1);
   });
 
   test('fatal close codes stop retrying with a clear error', () async {

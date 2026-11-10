@@ -13,6 +13,7 @@ import 'src/net/api.dart';
 import 'src/rtc/rtc_controller.dart';
 import 'src/rtc/webrtc_media.dart';
 import 'src/speech.dart';
+import 'src/voice.dart';
 import 'src/ui/screens.dart';
 import 'src/ui/theme.dart';
 
@@ -45,6 +46,30 @@ Future<List<int>?> loadBundledCa() async {
   }
 }
 
+const _vibrate = MethodChannel('org.worldoutloud/vibrate');
+
+/// Feedback that can be felt. Never the only signal: every haptic goes with speech or a screen-reader message.
+Future<void> deviceHaptic(Haptic kind) async {
+  try {
+    switch (kind) {
+      case Haptic.warning: // obstacle cue: three strong pulses (real vibrator, not a UI tick)
+        final ok = await _vibrate.invokeMethod<bool>('pattern', {
+          'timings': [0, 180, 90, 180, 90, 260],
+        });
+        if (ok != true) await HapticFeedback.heavyImpact();
+      case Haptic.heard: // "I heard you" - a short pulse
+        final ok = await _vibrate.invokeMethod<bool>('pattern', {
+          'timings': [0, 40],
+        });
+        if (ok != true) await HapticFeedback.lightImpact();
+      case Haptic.tap:
+        await HapticFeedback.selectionClick();
+    }
+  } catch (_) {
+    // no vibrator / not Android: speech and screen-reader messages still carry the information
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
@@ -61,7 +86,8 @@ Future<void> main() async {
       channelFactory: (uri) => IoSignalChannel.connect(uri, buildHttpClient(ctx)),
     ),
     speaker: TtsSpeaker(),
-    recorder: AacQuestionRecorder(),
+    mic: RecordMicStream(),
+    haptic: deviceHaptic,
     keepAwake: (on) async {
       try {
         on ? await WakelockPlus.enable() : await WakelockPlus.disable();

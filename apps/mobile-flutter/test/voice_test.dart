@@ -1,0 +1,175 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:world_out_loud/src/voice.dart';
+
+import 'fakes.dart';
+
+List<Uint8List> run(Vad v, List<Uint8List> chunks) => [for (final c in chunks) ...v.feed(c)];
+
+double secondsOf(Uint8List pcm) => pcm.length / 2 / 16000;
+
+/// Speech-like energy: 200 ms "syllables" with short quieter gaps (real speech is never a constant level).
+Uint8List syllables(double seconds) {
+  final out = <int>[];
+  var t = 0.0;
+  while (t < seconds) {
+    out
+      ..addAll(tonePcm(0.2))
+      ..addAll(tonePcm(0.06, amplitude: 300));
+    t += 0.26;
+  }
+  return Uint8List.fromList(out);
+}
+
+void main() {
+  group('voice-activity detector', () {
+    test('silence never produces an utterance', () {
+      expect(run(Vad(), [silencePcm(5)]), isEmpty);
+    });
+
+    test('one spoken stretch -> one utterance, with ~300 ms of audio before the onset kept', () {
+      final out = run(Vad(), [silencePcm(1), tonePcm(0.8), silencePcm(1.2)]);
+      expect(out, hasLength(1));
+      // 0.8 s voiced + pre-roll (<= 0.42 s) + hang-over (0.75 s)
+      expect(secondsOf(out.single), inInclusiveRange(1.5, 2.1));
+    });
+
+    test('arrives in small chunks exactly like one big buffer', () {
+      final all = Uint8List.fromList([...silencePcm(0.5), ...tonePcm(0.6), ...silencePcm(1)]);
+      final chunks = [
+        for (var i = 0; i < all.length; i += 640) all.sublist(i, i + 640 > all.length ? all.length : i + 640),
+      ];
+      final a = run(Vad(), [all]);
+      final b = run(Vad(), chunks);
+      expect(b, hasLength(1));
+      expect(b.single.length, a.single.length);
+    });
+
+    test('a short click or cough (< 350 ms of sound) is dropped', () {
+      expect(run(Vad(), [silencePcm(1), tonePcm(0.2), silencePcm(1.2)]), isEmpty);
+    });
+
+    test('two questions separated by a pause -> two utterances', () {
+      final out = run(Vad(), [silencePcm(0.5), tonePcm(0.7), silencePcm(1.2), tonePcm(0.7), silencePcm(1.2)]);
+      expect(out, hasLength(2));
+    });
+
+    test('a short breath inside a sentence does not split it', () {
+      final out = run(Vad(), [silencePcm(0.5), tonePcm(0.6), silencePcm(0.3), tonePcm(0.6), silencePcm(1.2)]);
+      expect(out, hasLength(1));
+    });
+
+    test('very long speech is cut at 12 s so a question is never unbounded', () {
+      final out = run(Vad(), [silencePcm(0.5), syllables(20), silencePcm(1)]);
+      expect(secondsOf(out.first), inInclusiveRange(11.5, 12.5));
+    });
+
+    test('a constant sound that starts mid-way (a passing bus) ends within ~5 s instead of 12 s', () {
+      final out = run(Vad(), [silencePcm(1), tonePcm(8, amplitude: 4000, hz: 90), silencePcm(1)]);
+      expect(out, isNotEmpty);
+      expect(secondsOf(out.first), lessThan(6), reason: 'the floor catches up with a steady sound');
+    });
+
+    test('steady background hum adapts the noise floor and does not trigger; louder speech over it does', () {
+      final v = Vad();
+      expect(run(v, [tonePcm(4, amplitude: 600, hz: 50)]), isEmpty, reason: 'constant hum ~-35 dBFS');
+      final hum = tonePcm(1.5, amplitude: 600, hz: 50);
+      final voice = tonePcm(0.8, amplitude: 9000);
+      final mixed = Uint8List.fromList(voice);
+      final bh = ByteData.sublistView(hum), bm = ByteData.sublistView(mixed);
+      for (var i = 0; i < mixed.length; i += 2) {
+        bm.setInt16(
+          i,
+          (bm.getInt16(i, Endian.little) + bh.getInt16(i, Endian.little)).clamp(-32768, 32767),
+          Endian.little,
+        );
+      }
+      expect(run(v, [mixed, tonePcm(1.5, amplitude: 600, hz: 50)]), hasLength(1));
+    });
+
+    test('reset() drops a half-heard utterance (used while the app itself is talking)', () {
+      final v = Vad();
+      run(v, [silencePcm(0.5), tonePcm(0.5)]);
+      expect(v.inSpeech, isTrue);
+      v.reset();
+      expect(run(v, [silencePcm(1.5)]), isEmpty);
+    });
+  });
+
+  test('WAV header: 16 kHz mono 16-bit PCM, sizes correct', () {
+    final pcm = tonePcm(0.1);
+    final w = wavBytes(pcm);
+    final b = ByteData.sublistView(w);
+    expect(String.fromCharCodes(w.sublist(0, 4)), 'RIFF');
+    expect(String.fromCharCodes(w.sublist(8, 12)), 'WAVE');
+    expect(b.getUint16(22, Endian.little), 1);
+    expect(b.getUint32(24, Endian.little), 16000);
+    expect(b.getUint16(34, Endian.little), 16);
+    expect(b.getUint32(40, Endian.little), pcm.length);
+    expect(w.length, 44 + pcm.length);
+  });
+
+  group('spoken commands (EN / FR)', () {
+    const cases = {
+      'Repeat': VoiceCommand.repeat,
+      'repeat please': VoiceCommand.repeat,
+      'Say that again.': VoiceCommand.repeat,
+      'Répète, s’il te plaît.': VoiceCommand.repeat,
+      'Pause listening': VoiceCommand.pause,
+      'Pause.': VoiceCommand.pause,
+      'Arrête d’écouter': VoiceCommand.pause,
+      'Call my helper': VoiceCommand.callHelper,
+      'Appelle mon aide': VoiceCommand.callHelper,
+      'I want to talk to a person': VoiceCommand.callHelper,
+      'End call': VoiceCommand.endCall,
+      'Raccroche': VoiceCommand.endCall,
+      'Accept': VoiceCommand.acceptCall,
+      'Accepte l’appel': VoiceCommand.acceptCall,
+      'Decline': VoiceCommand.declineCall,
+      'Refuse': VoiceCommand.declineCall,
+      'Help': VoiceCommand.help,
+      'What can I say?': VoiceCommand.help,
+      'Aide': VoiceCommand.help,
+      'Obstacle warnings on': VoiceCommand.obstacleOn,
+      'Turn off obstacle warnings': VoiceCommand.obstacleOff,
+      'Active les alertes d’obstacles': VoiceCommand.obstacleOn,
+      'Désactive les alertes d’obstacles': VoiceCommand.obstacleOff,
+    };
+    for (final e in cases.entries) {
+      test('"${e.key}" -> ${e.value.name}', () => expect(parseCommand(e.key), e.value));
+    }
+    for (final q in [
+      'What does the sign say?',
+      'Can you help me read this sign?',
+      'Could you repeat what the sign said a minute ago?',
+      'Comment s’appelle ce magasin ?',
+      'Is there a door in front of me?',
+      'Que dit le panneau ?',
+      '',
+    ]) {
+      test('question, not a command: "$q"', () => expect(parseCommand(q), isNull));
+    }
+  });
+
+  group('self-echo filter', () {
+    test('what the app just said, heard back through the microphone, is recognised', () {
+      expect(isSelfEcho('the sign says exit', ['The sign says: EXIT.']), isTrue);
+      expect(
+        isSelfEcho('Listening paused, tap the big button', ['Listening paused. Tap the big button to listen again.']),
+        isTrue,
+      );
+    });
+    test('the screen reader reading a button aloud is recognised, a short command is not', () {
+      expect(isSelfEcho('Pause listening, button.', [], uiLabels: ['Pause listening']), isTrue);
+      expect(isSelfEcho('Repeat. Double tap to activate.', [], uiLabels: ['Repeat']), isTrue);
+      expect(isSelfEcho('Repeat', [], uiLabels: ['Repeat']), isFalse, reason: 'the user saying the command');
+      expect(isSelfEcho('Aide', ['Dites aide pour savoir ce que vous pouvez dire.']), isFalse);
+      expect(isSelfEcho('Accept', ['Your helper wants to talk. Accept or decline.']), isFalse);
+    });
+    test('a real question is not mistaken for an echo', () {
+      expect(isSelfEcho('What does the sign say?', ['The sign says: EXIT.']), isFalse);
+      expect(isSelfEcho('Is the door open?', ['Pause listening', 'Repeat', 'Stop assistance']), isFalse);
+    });
+  });
+}

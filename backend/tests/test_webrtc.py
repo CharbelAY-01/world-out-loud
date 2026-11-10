@@ -466,3 +466,68 @@ def test_reconnecting_phone_replaces_and_closes_old_socket(live_server: str):
             assert json.loads(await new.recv())["type"] == "ready"
 
     asyncio.run(scenario())
+
+
+class ApproachVideoTrack(MediaStreamTrack):
+    """Synthetic 'walking toward a textured surface': the image zooms in (TTC ~1.4 s), restarting every 2 s."""
+
+    kind = "video"
+
+    def __init__(self) -> None:
+        super().__init__()
+        import cv2
+
+        rng = np.random.default_rng(3)
+        grey = cv2.GaussianBlur((rng.random((360, 640)) * 255).astype(np.uint8), (0, 0), 4)
+        self.base = cv2.cvtColor(cv2.normalize(grey, None, 0, 255, cv2.NORM_MINMAX), cv2.COLOR_GRAY2BGR)
+        self.n = 0
+        self.start = time.monotonic()
+
+    async def recv(self) -> av.VideoFrame:
+        import cv2
+
+        self.n += 1
+        await asyncio.sleep(max(0.0, self.start + self.n / 15 - time.monotonic()))
+        k = self.n % 30
+        m = cv2.getRotationMatrix2D((320, 180), 0, float(np.exp(k / 15 / 1.4)))
+        img = cv2.warpAffine(self.base, m, (640, 360), borderMode=cv2.BORDER_REFLECT)
+        f = av.VideoFrame.from_ndarray(img, format="bgr24")
+        f.pts = int(self.n * 90000 / 15)
+        f.time_base = fractions.Fraction(1, 90000)
+        return f
+
+
+def test_obstacle_cue_is_opt_in_phone_only_and_reaches_the_phone(live_server: str):
+    ids = _setup(live_server)
+
+    async def scenario() -> None:
+        phone = Peer(live_server, ids["device"], ids["session"])
+        await phone.connect()
+        phone.pc.addTrack(ApproachVideoTrack())
+        await phone.negotiate()
+        # OFF by default: approaching video produces no cue
+        await asyncio.sleep(3.0)
+        assert not [m for m in phone.msgs if m["type"] == "obstacle"]
+        # a helper may not switch it on for the user
+        op = Peer(live_server, ids["admin"], ids["session"])
+        await op.connect()
+        await op.send(type="obstacle_cues", enabled=True)
+        err = await op.wait_for(lambda m: m["type"] == "error")
+        assert err["code"] == "forbidden"
+        # the phone user opts in -> a cue arrives, with a position and a time-to-contact estimate
+        await phone.send(type="obstacle_cues", enabled=True)
+        await phone.wait_for(lambda m: m["type"] == "obstacle_cues" and m["enabled"] is True)
+        cue = await phone.wait_for(lambda m: m["type"] == "obstacle", limit_s=15)
+        assert cue["position"] in ("left", "ahead", "right") and 0 < cue["ttc_s"] < 2.0
+        st = get_state().rtc.status(ids["session"])["obstacle"]
+        assert st["enabled"] and st["cues"] >= 1
+        # opting out stops cues
+        await phone.send(type="obstacle_cues", enabled=False)
+        await phone.wait_for(lambda m: m["type"] == "obstacle_cues" and m["enabled"] is False)
+        n = len([m for m in phone.msgs if m["type"] == "obstacle"])
+        await asyncio.sleep(5.0)
+        assert len([m for m in phone.msgs if m["type"] == "obstacle"]) == n
+        await op.close()
+        await phone.close()
+
+    asyncio.run(scenario())

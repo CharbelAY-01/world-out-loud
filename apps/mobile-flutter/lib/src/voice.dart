@@ -1,0 +1,413 @@
+/// Hands-free voice mode: the microphone stays on while assistance runs, an on-phone voice-activity detector
+/// cuts the stream into utterances, and only those short clips go to the laptop's Whisper (never a continuous
+/// recording; clips are not stored). Background noise is rejected twice: here (energy + minimum speech length)
+/// and on the laptop (Whisper no-speech score + known hallucinations, `noise_only`).
+library;
+
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:record/record.dart';
+
+import 'l10n.dart';
+
+// ---------------------------------------------------------------------------------------------- VAD
+
+class VadConfig {
+  const VadConfig({
+    this.sampleRate = 16000,
+    this.frameMs = 20,
+    this.startMarginDb = 11,
+    this.endMarginDb = 6,
+    this.minAbsDb = -52,
+    this.onsetMs = 120,
+    this.hangoverMs = 750,
+    this.preRollMs = 300,
+    this.minSpeechMs = 350,
+    this.maxUtteranceMs = 12000,
+    this.calibrationMs = 300,
+    this.floorWindowMs = 1500,
+    this.floorWindowInSpeechMs = 4000,
+  });
+  final int sampleRate, frameMs;
+  final double startMarginDb, endMarginDb, minAbsDb;
+  final int onsetMs, hangoverMs, preRollMs, minSpeechMs, maxUtteranceMs;
+  final int calibrationMs, floorWindowMs, floorWindowInSpeechMs;
+  int get frameSamples => sampleRate * frameMs ~/ 1000;
+}
+
+/// Energy-based voice-activity detector with an adaptive noise floor (pure Dart, unit-tested).
+///
+/// The noise floor is the QUIETEST frame of the last [VadConfig.floorWindowMs] ("minimum statistics"), so a
+/// steady background (traffic, a fan, an air conditioner) raises the floor within about a second instead of
+/// being mistaken for endless speech; during speech a longer window is used so one long question is not cut.
+/// Listening starts with [VadConfig.calibrationMs] of measuring only. Speech starts when the level stays
+/// [VadConfig.startMarginDb] above the floor for [VadConfig.onsetMs]; it ends after [VadConfig.hangoverMs] below
+/// floor + [VadConfig.endMarginDb]. Utterances with less than [VadConfig.minSpeechMs] of voiced audio (a cough,
+/// a door) are dropped; none is longer than [VadConfig.maxUtteranceMs].
+class Vad {
+  Vad([this.cfg = const VadConfig()]);
+  final VadConfig cfg;
+  final _carry = <int>[];
+  final _preRoll = <Int16List>[];
+  final _utt = <Int16List>[];
+  final _levels = <double>[]; // recent frame levels (dBFS), newest last
+  int _seen = 0;
+  bool inSpeech = false;
+  int _loudRun = 0, _quietRun = 0, _voicedFrames = 0, _frames = 0;
+
+  int _framesFor(int ms) => (ms / cfg.frameMs).ceil();
+
+  /// Current background estimate (dBFS).
+  double get floorDb {
+    if (_levels.isEmpty) return -120;
+    final n = min(_levels.length, _framesFor(inSpeech ? cfg.floorWindowInSpeechMs : cfg.floorWindowMs));
+    var m = 0.0;
+    for (var i = _levels.length - n; i < _levels.length; i++) {
+      m = i == _levels.length - n ? _levels[i] : min(m, _levels[i]);
+    }
+    return m;
+  }
+
+  /// Level of one frame in dBFS.
+  static double levelDb(Int16List f) {
+    if (f.isEmpty) return -120;
+    var sum = 0.0;
+    for (final s in f) {
+      sum += s * s;
+    }
+    final rms = sqrt(sum / f.length) / 32768.0;
+    return rms <= 1e-9 ? -120 : 20 * log(rms) / ln10;
+  }
+
+  /// Forget a half-heard utterance (the level history is kept: it describes the room, not the speech).
+  void reset() {
+    _carry.clear();
+    _preRoll.clear();
+    _utt.clear();
+    inSpeech = false;
+    _loudRun = _quietRun = _voicedFrames = _frames = 0;
+  }
+
+  /// Feed little-endian 16-bit mono PCM; returns completed utterances (PCM bytes incl. pre-roll).
+  List<Uint8List> feed(Uint8List bytes) {
+    final out = <Uint8List>[];
+    final bd = ByteData.sublistView(bytes);
+    for (var i = 0; i + 1 < bytes.length; i += 2) {
+      _carry.add(bd.getInt16(i, Endian.little));
+    }
+    final n = cfg.frameSamples;
+    while (_carry.length >= n) {
+      final f = Int16List.fromList(_carry.sublist(0, n));
+      _carry.removeRange(0, n);
+      final u = _frame(f);
+      if (u != null) out.add(u);
+    }
+    return out;
+  }
+
+  Uint8List? _frame(Int16List f) {
+    final db = levelDb(f);
+    _levels.add(db);
+    final keep = _framesFor(max(cfg.floorWindowMs, cfg.floorWindowInSpeechMs));
+    if (_levels.length > keep) _levels.removeRange(0, _levels.length - keep);
+    _seen++;
+    final floor = floorDb;
+    if (!inSpeech) {
+      final onsetFrames = _framesFor(cfg.onsetMs);
+      _preRoll.add(f);
+      if (_preRoll.length > _framesFor(cfg.preRollMs) + onsetFrames) _preRoll.removeAt(0);
+      if (_seen <= _framesFor(cfg.calibrationMs)) return null; // measuring the room first
+      // compare with the floor BEFORE this burst began (the newest frames are the burst itself)
+      final loud = db > max(_floorBefore(onsetFrames) + cfg.startMarginDb, cfg.minAbsDb);
+      _loudRun = loud ? _loudRun + 1 : 0;
+      if (_loudRun >= onsetFrames) {
+        inSpeech = true;
+        _utt
+          ..clear()
+          ..addAll(_preRoll);
+        _preRoll.clear();
+        _voicedFrames = _loudRun;
+        _frames = _utt.length;
+        _quietRun = 0;
+      }
+      return null;
+    }
+    _utt.add(f);
+    _frames++;
+    final voiced = db > max(floor + cfg.endMarginDb, cfg.minAbsDb);
+    if (voiced) {
+      _voicedFrames++;
+      _quietRun = 0;
+    } else {
+      _quietRun++;
+    }
+    final tooLong = _frames * cfg.frameMs >= cfg.maxUtteranceMs;
+    if (_quietRun < _framesFor(cfg.hangoverMs) && !tooLong) return null;
+    inSpeech = false;
+    _loudRun = 0;
+    final enough = _voicedFrames * cfg.frameMs >= cfg.minSpeechMs;
+    final pcm = enough ? _concat(_utt) : null;
+    _utt.clear();
+    return pcm;
+  }
+
+  /// Floor over the window that ends just before the last [recent] frames.
+  double _floorBefore(int recent) {
+    final end = _levels.length - recent;
+    if (end <= 0) return -120;
+    final n = min(end, _framesFor(cfg.floorWindowMs));
+    var m = _levels[end - n];
+    for (var i = end - n; i < end; i++) {
+      m = min(m, _levels[i]);
+    }
+    return m;
+  }
+
+  static Uint8List _concat(List<Int16List> frames) {
+    final total = frames.fold<int>(0, (a, f) => a + f.length);
+    final b = ByteData(total * 2);
+    var o = 0;
+    for (final f in frames) {
+      for (final s in f) {
+        b.setInt16(o, s, Endian.little);
+        o += 2;
+      }
+    }
+    return b.buffer.asUint8List();
+  }
+}
+
+/// RIFF/WAVE header for 16-bit mono PCM.
+Uint8List wavBytes(Uint8List pcm, {int sampleRate = 16000}) {
+  final h = ByteData(44);
+  void str(int o, String s) {
+    for (var i = 0; i < s.length; i++) {
+      h.setUint8(o + i, s.codeUnitAt(i));
+    }
+  }
+
+  str(0, 'RIFF');
+  h.setUint32(4, 36 + pcm.length, Endian.little);
+  str(8, 'WAVE');
+  str(12, 'fmt ');
+  h.setUint32(16, 16, Endian.little);
+  h.setUint16(20, 1, Endian.little); // PCM
+  h.setUint16(22, 1, Endian.little); // mono
+  h.setUint32(24, sampleRate, Endian.little);
+  h.setUint32(28, sampleRate * 2, Endian.little);
+  h.setUint16(32, 2, Endian.little);
+  h.setUint16(34, 16, Endian.little);
+  str(36, 'data');
+  h.setUint32(40, pcm.length, Endian.little);
+  return Uint8List.fromList([...h.buffer.asUint8List(), ...pcm]);
+}
+
+// ---------------------------------------------------------------------------------------------- microphone
+
+/// Continuous 16 kHz mono PCM from the microphone (injected so tests run without a phone).
+abstract class MicStream {
+  Future<bool> hasPermission();
+  Future<Stream<Uint8List>> start();
+  Future<void> stop();
+}
+
+class RecordMicStream implements MicStream {
+  AudioRecorder? _rec;
+
+  @override
+  Future<bool> hasPermission() => (_rec ??= AudioRecorder()).hasPermission();
+
+  @override
+  Future<Stream<Uint8List>> start() async {
+    final r = _rec ??= AudioRecorder();
+    return r.startStream(
+      const RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: 16000,
+        numChannels: 1,
+        echoCancel: true, // the app's own voice comes out of the loudspeaker
+        noiseSuppress: true,
+        autoGain: true,
+        // keep listening while the app speaks (we discard those samples ourselves) - the default would pause
+        // the recorder for good when text-to-speech takes the audio focus
+        audioInterruption: AudioInterruptionMode.none,
+        androidConfig: AndroidRecordConfig(
+          audioSource: AndroidAudioSource.voiceCommunication, // enables the phone's echo canceller
+          manageBluetooth: false,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<void> stop() async {
+    final r = _rec;
+    _rec = null;
+    if (r == null) return;
+    try {
+      await r.stop();
+    } finally {
+      await r.dispose();
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------- commands
+
+enum VoiceCommand {
+  repeat,
+  pause,
+  callHelper,
+  endCall,
+  acceptCall,
+  declineCall,
+  help,
+  obstacleOn,
+  obstacleOff,
+  stopTalking,
+}
+
+const Map<String, String> _fold = {
+  'à': 'a', 'â': 'a', 'ä': 'a', 'á': 'a', 'ã': 'a', //
+  'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e', //
+  'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i', //
+  'ó': 'o', 'ò': 'o', 'ô': 'o', 'ö': 'o', 'õ': 'o', //
+  'ú': 'u', 'ù': 'u', 'û': 'u', 'ü': 'u', //
+  'ç': 'c', 'ñ': 'n', 'œ': 'oe', 'æ': 'ae', //
+  '’': "'", '‘': "'", 'ʼ': "'", '-': ' ',
+};
+
+/// Lower case, accents folded, typographic apostrophes made plain, punctuation removed.
+String normalizeSpeech(String s) {
+  final b = StringBuffer();
+  for (final ch in s.toLowerCase().split('')) {
+    b.write(_fold[ch] ?? ch);
+  }
+  return b.toString().replaceAll(RegExp(r"[^a-z0-9' ]+"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+/// Short spoken commands (EN/FR) handled on the phone; anything else is a question for the AI.
+///
+/// The WHOLE utterance must be the command (politeness words aside), so a question that merely contains
+/// "help" or "repeat" ("can you help me read this sign?") still goes to the AI.
+VoiceCommand? parseCommand(String transcript) {
+  var t = ' ${normalizeSpeech(transcript)} ';
+  for (final filler in [
+    'please',
+    'ok',
+    'okay',
+    'hey',
+    'now',
+    'thanks',
+    's\'il te plait',
+    's\'il vous plait',
+    'stp',
+    'svp',
+    'maintenant',
+    'merci',
+    'd\'accord',
+    'world out loud',
+  ]) {
+    t = t.replaceAll(' $filler ', ' ');
+  }
+  t = t.trim();
+  if (t.isEmpty) return null;
+  bool full(List<String> ps) => ps.any((p) => RegExp('^(?:$p)\$').hasMatch(t));
+  const rules = <VoiceCommand, List<String>>{
+    VoiceCommand.obstacleOn: [
+      '(turn )?(on )?obstacle (warnings?|alerts?)( on)?',
+      'turn on (the )?obstacle (warnings?|alerts?)',
+      '(active|activer) les alertes( d\'obstacles?| obstacles?)?',
+      'alertes? (d\')?obstacles? (activees?|on)',
+    ],
+    VoiceCommand.obstacleOff: [
+      'obstacle (warnings?|alerts?) off',
+      'turn off (the )?obstacle (warnings?|alerts?)',
+      '(desactive|desactiver) les alertes( d\'obstacles?| obstacles?)?',
+      'alertes? (d\')?obstacles? (desactivees?|off)',
+    ],
+    VoiceCommand.endCall: ['end (the )?call', 'hang up', 'raccroche(r)?', 'termine(r)? l\'appel'],
+    VoiceCommand.acceptCall: [
+      'accept( the call)?',
+      'answer( the call)?',
+      'yes accept',
+      'accepte(r)?( l\'appel)?',
+      'reponds',
+      'repondre',
+    ],
+    VoiceCommand.declineCall: ['decline( the call)?', 'reject( the call)?', 'refuse(r)?( l\'appel)?'],
+    VoiceCommand.callHelper: [
+      'call (my |a |the )?(helper|person|someone|somebody)',
+      'call for help',
+      'appelle(r)? (mon aide|une personne|quelqu\'un|de l\'aide|la personne qui m\'aide)',
+      'appelle(r)?',
+      'je veux parler a (une personne|quelqu\'un)',
+      'i want to (talk|speak) to (a person|someone|my helper)',
+    ],
+    VoiceCommand.repeat: [
+      'repeat( that| it| the answer)?',
+      'say (that|it) again',
+      'again',
+      'what did you say',
+      'repete(r)?( la reponse)?',
+      'redis( le)?',
+      'tu peux repeter',
+      'pardon',
+    ],
+    VoiceCommand.pause: [
+      '(stop|pause) listening',
+      'pause',
+      'arrete(r)? d\'ecouter',
+      'arrete(r)? l\'ecoute',
+      'mets en pause',
+    ],
+    VoiceCommand.stopTalking: ['stop talking', 'be quiet', 'silence', 'tais toi', 'chut', 'stop'],
+    VoiceCommand.help: ['help', 'what can i say', 'aide', 'que puis je dire', 'qu\'est ce que je peux dire'],
+  };
+  for (final e in rules.entries) {
+    if (full(e.value)) return e.key;
+  }
+  return null;
+}
+
+/// Words a screen reader adds when it reads a control ("Pause listening, button, double tap to activate").
+const _screenReaderWords = {
+  'button', 'double', 'tap', 'activate', 'heading', 'selected', 'switch', 'checked', 'unchecked', //
+  'bouton', 'appuyez', 'deux', 'fois', 'activer', 'titre', 'selectionne', 'interrupteur', 'coche',
+  'to', 'pour', 'on', 'off', 'active', 'desactive', //
+};
+
+Set<String> _words(String s) => normalizeSpeech(s).split(' ').where((w) => w.length > 1).toSet();
+
+/// True when [heard] is most likely the app itself (its loudspeaker) or the screen reader, picked up by the
+/// microphone - not the user. Three rules, so that SHORT spoken commands ("help", "accept", "repeat") still
+/// work even though the app says those words too:
+/// * the transcript repeats something said recently, exactly;
+/// * it has 3+ words and at least 70 % of them come from one recently spoken text (a fragment of an answer);
+/// * it contains screen-reader words ("button", "double tap") and the rest comes from an on-screen label.
+bool isSelfEcho(String heard, Iterable<String> recentlySaid, {Iterable<String> uiLabels = const []}) {
+  final hn = normalizeSpeech(heard);
+  final h = _words(heard);
+  if (h.isEmpty) return false;
+  for (final s in recentlySaid) {
+    if (normalizeSpeech(s) == hn && h.length >= 2) return true;
+    if (h.length < 3) continue;
+    final w = _words(s);
+    if (w.isNotEmpty && h.intersection(w).length / h.length >= 0.7) return true;
+  }
+  final reader = h.intersection(_screenReaderWords);
+  if (reader.isNotEmpty) {
+    final rest = h.difference(_screenReaderWords);
+    if (rest.isEmpty) return true;
+    for (final l in [...uiLabels, ...recentlySaid]) {
+      final w = _words(l);
+      if (w.isNotEmpty && rest.difference(w).isEmpty) return true;
+    }
+  }
+  return false;
+}
+
+/// Spoken hint text listing the commands, per language.
+String commandsHelp(Lang lang) => tr(lang, 'voice.help');

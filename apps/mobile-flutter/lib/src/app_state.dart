@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -7,6 +6,7 @@ import 'l10n.dart';
 import 'net/api.dart';
 import 'rtc/rtc_controller.dart';
 import 'speech.dart';
+import 'voice.dart';
 
 /// Persistent key/value storage (preferences + the device token, which goes to secure storage).
 abstract class Store {
@@ -14,7 +14,19 @@ abstract class Store {
   Future<void> write(String key, String? value);
 }
 
-enum AskPhase { idle, listening, transcribing, answering, speaking, done, error }
+/// Hands-free voice mode, as shown and announced to the user.
+enum VoicePhase {
+  off, // assistance not running
+  listening, // microphone on, waiting for speech
+  hearing, // speech detected right now
+  thinking, // transcribing + answering
+  speaking, // the app is talking (the microphone input is ignored meanwhile: no self-echo)
+  paused, // the user paused listening
+  inCall, // the microphone belongs to the helper call
+  micDenied,
+}
+
+enum Haptic { heard, warning, tap }
 
 class Announcement {
   Announcement(this.text, {this.critical = false});
@@ -25,31 +37,41 @@ class Announcement {
 typedef ApiFactory = Api Function(String baseUrl, String? token);
 typedef RtcFactory = RtcController Function(Api api, String token, String sessionId);
 
-/// App-wide state for the phone (ChangeNotifier; UI in lib/src/ui). All network, media and speech parts are
-/// injected so widget tests can run without a phone or a server.
+/// App-wide state for the phone (ChangeNotifier; UI in lib/src/ui). All network, media, microphone, speech and
+/// vibration parts are injected so widget tests run without a phone or a server.
 class AppState extends ChangeNotifier {
   AppState({
     required this.store,
     required this.apiFactory,
     required this.rtcFactory,
     required this.speaker,
-    required this.recorder,
+    required this.mic,
     this.keepAwake,
-    this.maxQuestion = const Duration(seconds: 30),
-  });
+    this.haptic,
+    this.vadConfig = const VadConfig(),
+    this.echoTail = const Duration(milliseconds: 600),
+    this.thinkingCueAfter = const Duration(seconds: 4),
+    this.obstacleRepeatGap = const Duration(seconds: 3),
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final Store store;
   final ApiFactory apiFactory;
   final RtcFactory rtcFactory;
   final Speaker speaker;
-  final QuestionRecorder recorder;
+  final MicStream mic;
   final Future<void> Function(bool on)? keepAwake;
-  final Duration maxQuestion;
+  final Future<void> Function(Haptic kind)? haptic;
+  final VadConfig vadConfig;
+  final Duration echoTail, thinkingCueAfter, obstacleRepeatGap;
+  final DateTime Function() _clock;
 
   // ------------------------------------------------------------------------ persisted
   Lang lang = Lang.en;
   bool langChosen = false;
   bool consented = false;
+  bool obstacleChosen = false;
+  bool obstacleCues = false; // opt-in, OFF until the user turns it on
   String server = defaultServer;
   String? token;
   String? sessionId;
@@ -62,27 +84,48 @@ class AppState extends ChangeNotifier {
   bool loaded = false;
   bool starting = false;
   RtcController? rtc;
-  AskPhase askPhase = AskPhase.idle;
-  String? askError;
+  VoicePhase voice = VoicePhase.off;
+  String? lastHeard;
   String? lastQuestion;
   Answer? lastAnswer;
   bool answerVoiceMissing = false;
   String? lastAnnouncement;
+  String? lastObstacle;
+  int ignoredNoise = 0;
   final _announce = StreamController<Announcement>.broadcast();
   Stream<Announcement> get announcements => _announce.stream;
   StreamSubscription<RtcEvent>? _rtcSub;
-  Timer? _maxRec;
+
+  late Vad _vad = Vad(vadConfig);
+  StreamSubscription<Uint8List>? _micSub;
+  bool _micStarting = false;
+  bool _busy = false; // one utterance at a time
+  int _utteranceSeq = 0; // a tap on "cancel" invalidates the utterance in flight
+  bool _userPaused = false;
+  bool _speaking = false;
+  DateTime _deafUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _lastObstacleAt = DateTime.fromMillisecondsSinceEpoch(0);
+  final List<(DateTime, String)> _recentlySaid = [];
+  Timer? _thinkingCue;
+  Timer? _obstacleClear;
+
+  /// On-screen labels the screen reader may read aloud near the microphone (echo filter).
+  final Set<String> uiLabels = {};
 
   String t(String key, [Map<String, Object?> args = const {}]) => tr(lang, key, args);
 
   bool get paired => token != null && token!.isNotEmpty;
   bool get assistanceOn => rtc != null && rtc!.state != RtcState.stopped && rtc!.state != RtcState.failed;
+  bool get inCall => rtc != null && rtc!.call.phase == CallPhase.active;
+  bool get micOn => _micSub != null;
   Api get api => apiFactory(server, token);
 
   Future<void> load() async {
     lang = langFromCode(await store.read('lang'));
     langChosen = await store.read('langChosen') == '1';
-    consented = await store.read('consented') == '1';
+    consented = await store.read('consented2') == '1'; // consent text changed (hands-free mic): ask again
+    obstacleChosen = await store.read('obstacleChosen') == '1';
+    obstacleCues = await store.read('obstacleCues') == '1';
     server = (await store.read('server')) ?? defaultServer;
     token = await store.read('token');
     lastSessionId = await store.read('lastSessionId');
@@ -93,28 +136,61 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ------------------------------------------------------------------------ announcements
+  // ------------------------------------------------------------------------ speaking & announcements
 
   /// Status message: always announced to the screen reader; also spoken by the app if "Spoken status" is on.
   void announce(String text, {bool critical = false, bool speak = true}) {
     lastAnnouncement = text;
+    _remember(text);
     _announce.add(Announcement(text, critical: critical));
     if (speak && speakStatus) unawaited(_say(text));
     notifyListeners();
   }
 
+  void _remember(String text) {
+    final now = _clock();
+    _recentlySaid
+      ..add((now, text))
+      ..removeWhere((e) => now.difference(e.$1) > const Duration(seconds: 25));
+  }
+
+  /// Speaks through the loudspeaker. While it talks (and for [echoTail] after) the microphone input is ignored,
+  /// so the assistant never answers its own voice.
   Future<void> _say(String text) async {
+    _remember(text);
+    _speaking = true;
+    if (voice == VoicePhase.listening || voice == VoicePhase.hearing) _setVoice(VoicePhase.speaking);
     rtc?.duckHelper(true);
     try {
       await speaker.speak(text, lang, rate: speechRate);
     } finally {
       rtc?.duckHelper(false);
+      _speaking = false;
+      _deafUntil = _clock().add(echoTail);
+      _vad.reset();
+      if (voice == VoicePhase.speaking) _setVoice(_restingPhase());
     }
   }
 
   Future<void> hearInstructions(String text) async {
     if (speaker.speaking) return speaker.stop();
+    _remember(text);
     await speaker.speak(text, lang, rate: speechRate);
+  }
+
+  /// What the screen should say when nothing is happening right now.
+  VoicePhase _restingPhase() {
+    if (!assistanceOn) return VoicePhase.off;
+    if (inCall) return VoicePhase.inCall;
+    if (micOn) return VoicePhase.listening;
+    if (voice == VoicePhase.micDenied) return VoicePhase.micDenied;
+    return _userPaused ? VoicePhase.paused : VoicePhase.off;
+  }
+
+  void _setVoice(VoicePhase v) {
+    if (voice == v) return;
+    voice = v;
+    notifyListeners();
   }
 
   // ------------------------------------------------------------------------ onboarding
@@ -129,8 +205,14 @@ class AppState extends ChangeNotifier {
 
   Future<void> acceptConsent() async {
     consented = true;
-    await store.write('consented', '1');
+    await store.write('consented2', '1');
     notifyListeners();
+  }
+
+  Future<void> chooseObstacleCues(bool on) async {
+    obstacleChosen = true;
+    await store.write('obstacleChosen', '1');
+    await setObstacleCues(on);
   }
 
   /// Returns null on success, else a user-facing error message.
@@ -176,14 +258,17 @@ class AppState extends ChangeNotifier {
       final c = rtcFactory(a, token!, sid);
       rtc = c;
       c.addListener(notifyListeners);
+      c.beforeCallMic = _stopListening;
+      c.setObstacleCues(obstacleCues);
       _rtcSub = c.events.listen(_onRtcEvent);
+      _userPaused = false;
       await keepAwake?.call(true);
       await c.start();
     } on ApiException catch (e) {
       announce(switch (e.kind) {
         ApiErrorKind.auth => t('err.auth'),
         ApiErrorKind.network || ApiErrorKind.tls => t('net.serverDown'),
-        _ => t('ask.phase.error'),
+        _ => t('voice.error'),
       }, critical: true);
       if (e.kind == ApiErrorKind.auth) await _forgetToken();
     } finally {
@@ -196,10 +281,12 @@ class AppState extends ChangeNotifier {
   Future<void> stopAssistance() async {
     final c = rtc;
     final sid = sessionId;
-    await _cancelQuestion();
+    _utteranceSeq++;
+    await _stopListening();
     await speaker.stop();
     await _teardownRtc(c);
     sessionId = null;
+    _setVoice(VoicePhase.off);
     await keepAwake?.call(false);
     if (sid != null) {
       try {
@@ -216,6 +303,7 @@ class AppState extends ChangeNotifier {
     _rtcSub = null;
     if (c != null) {
       c.removeListener(notifyListeners);
+      c.beforeCallMic = null;
       await c.stop();
     }
     rtc = null;
@@ -225,7 +313,12 @@ class AppState extends ChangeNotifier {
   void _onRtcEvent(RtcEvent e) {
     switch (e) {
       case Connected(:final first):
-        announce(first ? t('live.announce.connected') : t('live.announce.restored'), critical: true);
+        if (first) {
+          announce(t('voice.ready'), critical: true);
+          unawaited(_startListening());
+        } else {
+          announce(t('live.announce.restored'), critical: true);
+        }
       case Reconnecting(:final attempt, :final max):
         announce(
           t('live.announce.reconnectingAttempt', {'n': attempt, 'max': max}),
@@ -242,9 +335,17 @@ class AppState extends ChangeNotifier {
         }, critical: true);
         if (error == RtcError.sessionEnded || error == RtcError.sessionMissing) sessionId = null;
         if (error == RtcError.auth) unawaited(_forgetToken());
+        unawaited(_stopListening().then((_) => _setVoice(VoicePhase.off)));
         unawaited(keepAwake?.call(false));
       case CallChanged(:final prev, :final next):
         _announceCall(prev, next);
+        if (next.phase == CallPhase.active) {
+          _setVoice(VoicePhase.inCall);
+        } else if (next.phase == CallPhase.idle && prev.phase == CallPhase.active) {
+          // the call microphone is released first, then hands-free listening comes back
+          if (_userPaused) _setVoice(VoicePhase.paused);
+          unawaited(Future<void>.delayed(const Duration(milliseconds: 400), _startListening));
+        }
       case CallErrorEvent(:final code):
         announce(switch (code) {
           'no-helper' => t('call.noHelper'),
@@ -253,13 +354,14 @@ class AppState extends ChangeNotifier {
         }, critical: true);
       case CallMicDenied():
         announce(t('call.micDenied'), critical: true);
+      case ObstacleWarning(:final position):
+        unawaited(_obstacle(position));
     }
   }
 
   void _announceCall(CallInfo prev, CallInfo next) {
     final name = next.operatorName;
     if (next.phase == CallPhase.ringing && next.initiator == 'operator') {
-      // the incoming-call dialog takes focus and is read by the screen reader; the app also says it (if enabled)
       announce(t('call.incoming', {'name': _cap(name)}), critical: true);
     } else if (next.phase == CallPhase.ringing && next.initiator == 'phone') {
       announce(t('call.calling'));
@@ -292,86 +394,158 @@ class AppState extends ChangeNotifier {
 
   static String _cap(String s) => s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
-  // ------------------------------------------------------------------------ calls (UI actions)
+  // ------------------------------------------------------------------------ obstacle cue
 
-  void requestCall() => rtc == null ? announce(t('call.offline'), critical: true) : rtc!.requestCall();
-  void acceptCall() => rtc?.acceptCall();
-  void declineCall() => rtc?.declineCall();
-  void endCall() => rtc?.endCall();
-  void toggleMute() => rtc?.setCallMuted(!(rtc?.userMuted ?? false));
-
-  // ------------------------------------------------------------------------ AI questions
-
-  /// "Ask AI" is a toggle: first tap starts recording, second tap stops and sends (no hold gesture).
-  Future<void> toggleAsk() async {
-    if (askPhase == AskPhase.listening) return _stopAndSend();
-    if (askPhase == AskPhase.transcribing || askPhase == AskPhase.answering) return;
-    if (sessionId == null) {
-      announce(t('call.offline'), critical: true);
-      return;
-    }
-    await speaker.stop();
-    if (!await recorder.hasPermission()) {
-      _askFailed(t('ask.micDenied'));
-      return;
-    }
-    await rtc?.pauseCallMicForAi(true);
-    try {
-      await recorder.start();
-    } catch (_) {
-      await rtc?.pauseCallMicForAi(false);
-      _askFailed(t('ask.micDenied'));
-      return;
-    }
-    _setAsk(AskPhase.listening);
-    _maxRec?.cancel();
-    _maxRec = Timer(maxQuestion, () {
-      if (askPhase == AskPhase.listening) unawaited(_stopAndSend());
+  /// "Careful: something may be close ahead." Interrupts the app's own speech (never the helper), vibrates,
+  /// and is always spoken, even when spoken status messages are off. An attention cue, never a guarantee.
+  Future<void> _obstacle(String position) async {
+    final now = _clock();
+    if (!obstacleCues || now.difference(_lastObstacleAt) < obstacleRepeatGap) return;
+    _lastObstacleAt = now;
+    final text = t(switch (position) {
+      'left' => 'obstacle.left',
+      'right' => 'obstacle.right',
+      _ => 'obstacle.ahead',
     });
+    lastObstacle = text;
+    _obstacleClear?.cancel();
+    _obstacleClear = Timer(const Duration(seconds: 4), () {
+      lastObstacle = null;
+      notifyListeners();
+    });
+    await haptic?.call(Haptic.warning);
+    _remember(text);
+    _announce.add(Announcement(text, critical: true));
+    notifyListeners();
+    await speaker.stop();
+    await _say(text);
   }
 
-  Future<void> _stopAndSend() async {
-    _maxRec?.cancel();
-    File? f;
+  Future<void> setObstacleCues(bool on) async {
+    obstacleCues = on;
+    await store.write('obstacleCues', on ? '1' : '0');
+    rtc?.setObstacleCues(on);
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------------ hands-free listening
+
+  Future<void> _startListening() async {
+    if (_micSub != null || _micStarting || _userPaused || !assistanceOn || inCall) return;
+    _micStarting = true;
     try {
-      f = await recorder.stop();
+      if (!await mic.hasPermission()) {
+        _setVoice(VoicePhase.micDenied);
+        announce(t('voice.micDenied'), critical: true);
+        return;
+      }
+      final stream = await mic.start();
+      if (!assistanceOn || _userPaused || inCall) {
+        await mic.stop();
+        return;
+      }
+      _vad = Vad(vadConfig);
+      _micSub = stream.listen(_onPcm, onError: (_) => unawaited(_micFailed()), onDone: () => _micSub = null);
+      _setVoice(_speaking ? VoicePhase.speaking : (_busy ? VoicePhase.thinking : VoicePhase.listening));
+    } catch (_) {
+      _setVoice(VoicePhase.micDenied);
+      announce(t('voice.micDenied'), critical: true);
     } finally {
-      await rtc?.pauseCallMicForAi(false);
+      _micStarting = false;
     }
-    if (f == null) return _askFailed(t('ask.empty'));
-    _setAsk(AskPhase.transcribing);
-    try {
-      final tr = await api.transcribe(f, lang.code);
-      if (tr.text.trim().isEmpty) return _askFailed(t('ask.empty'));
-      await _answer(tr.text.trim(), voice: true, asrMs: tr.asrMs, asrModel: tr.model);
-    } on ApiException catch (e) {
-      _askFailed(
-        e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.tls ? t('net.serverDown') : t('ask.phase.error'),
-      );
-    } finally {
+  }
+
+  Future<void> _micFailed() async {
+    await _stopListening();
+    if (assistanceOn) {
+      _setVoice(VoicePhase.micDenied);
+      announce(t('voice.micLost'), critical: true);
+    }
+  }
+
+  Future<void> _stopListening() async {
+    final sub = _micSub;
+    _micSub = null;
+    if (sub != null) {
+      await sub.cancel();
       try {
-        await f.delete();
+        await mic.stop();
       } catch (_) {}
     }
-  }
-
-  Future<void> askText(String text) async {
-    final q = text.trim();
-    if (q.isEmpty || sessionId == null) return;
-    if (askPhase == AskPhase.listening) await _cancelQuestion();
-    try {
-      await _answer(q, voice: false);
-    } on ApiException catch (e) {
-      _askFailed(
-        e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.tls ? t('net.serverDown') : t('ask.phase.error'),
-      );
+    _vad.reset();
+    if (inCall || (rtc?.call.phase == CallPhase.active)) {
+      _setVoice(VoicePhase.inCall);
+    } else if (voice == VoicePhase.listening || voice == VoicePhase.hearing) {
+      _setVoice(_userPaused ? VoicePhase.paused : VoicePhase.off);
     }
   }
 
-  Future<void> _answer(String question, {required bool voice, double? asrMs, String? asrModel}) async {
+  void _onPcm(Uint8List bytes) {
+    if (_busy || _speaking || speaker.speaking || _clock().isBefore(_deafUntil)) {
+      if (_vad.inSpeech) _vad.reset();
+      return;
+    }
+    final was = _vad.inSpeech;
+    for (final utt in _vad.feed(bytes)) {
+      unawaited(_onUtterance(utt));
+    }
+    if (_busy) return;
+    if (_vad.inSpeech != was) _setVoice(_vad.inSpeech ? VoicePhase.hearing : VoicePhase.listening);
+  }
+
+  Future<void> _onUtterance(Uint8List pcm) async {
+    if (_busy || sessionId == null) return;
+    _busy = true;
+    final seq = ++_utteranceSeq;
+    _setVoice(VoicePhase.thinking);
+    unawaited(haptic?.call(Haptic.heard));
+    try {
+      final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), lang.code);
+      if (seq != _utteranceSeq) return;
+      final text = tr.text.trim();
+      if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
+        ignoredNoise++; // background noise, a cough, the app's own voice: stay quiet and keep listening
+        return;
+      }
+      lastHeard = text;
+      final cmd = parseCommand(text);
+      if (cmd != null) {
+        await _command(cmd);
+        return;
+      }
+      await _ask(text, seq, asrMs: tr.asrMs, asrModel: tr.model);
+    } on ApiException catch (e) {
+      if (seq != _utteranceSeq) return;
+      announce(
+        e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.tls ? t('net.serverDown') : t('voice.error'),
+        critical: true,
+      );
+    } finally {
+      _thinkingCue?.cancel();
+      // a cancelled utterance (tap / stop) already cleared _busy and moved on; only the current one cleans up
+      if (seq == _utteranceSeq) {
+        _busy = false;
+        _vad.reset();
+        if (voice == VoicePhase.thinking) {
+          _setVoice(_restingPhase());
+        }
+      }
+    }
+  }
+
+  Future<void> _ask(String question, int seq, {double? asrMs, String? asrModel}) async {
     lastQuestion = question;
-    _setAsk(AskPhase.answering);
-    final a = await api.ask(sessionId!, question, lang.code, voice: voice, asrMs: asrMs, asrModel: asrModel);
+    notifyListeners();
+    _thinkingCue?.cancel();
+    _thinkingCue = Timer(thinkingCueAfter, () {
+      if (seq == _utteranceSeq && voice == VoicePhase.thinking && !speaker.speaking) {
+        unawaited(speaker.speak(t('voice.stillLooking'), lang, rate: speechRate));
+        _remember(t('voice.stillLooking'));
+      }
+    });
+    final a = await api.ask(sessionId!, question, lang.code, voice: true, asrMs: asrMs, asrModel: asrModel);
+    _thinkingCue?.cancel();
+    if (seq != _utteranceSeq) return; // cancelled meanwhile
     lastAnswer = a;
     await _deliver(a);
   }
@@ -381,49 +555,108 @@ class AppState extends ChangeNotifier {
   Future<void> _deliver(Answer a) async {
     final canSpeak = speakAnswers && await speaker.hasVoice(lang);
     answerVoiceMissing = speakAnswers && !canSpeak;
+    _busy = false;
     if (canSpeak) {
-      _setAsk(AskPhase.speaking);
+      _setVoice(VoicePhase.speaking);
       await _say(a.spokenText);
-      _setAsk(AskPhase.done);
     } else {
-      _setAsk(AskPhase.done);
+      _remember(a.text);
       _announce.add(Announcement(a.text, critical: true));
+      notifyListeners();
     }
+  }
+
+  Future<void> _command(VoiceCommand c) async {
+    switch (c) {
+      case VoiceCommand.repeat:
+        _busy = false;
+        await repeatAnswer();
+      case VoiceCommand.pause:
+        await pauseListening();
+      case VoiceCommand.callHelper:
+        requestCall();
+      case VoiceCommand.endCall:
+        endCall();
+      case VoiceCommand.acceptCall:
+        acceptCall();
+      case VoiceCommand.declineCall:
+        declineCall();
+      case VoiceCommand.help:
+        _busy = false;
+        await _say(t('voice.help'));
+      case VoiceCommand.obstacleOn:
+        await setObstacleCues(true);
+        _busy = false;
+        await _say(t('obstacle.turnedOn'));
+      case VoiceCommand.obstacleOff:
+        await setObstacleCues(false);
+        _busy = false;
+        await _say(t('obstacle.turnedOff'));
+      case VoiceCommand.stopTalking:
+        await speaker.stop();
+    }
+  }
+
+  /// The one big button: stop talking -> cancel a question in progress -> pause -> resume.
+  Future<void> mainAction() async {
+    unawaited(haptic?.call(Haptic.tap));
+    switch (voice) {
+      case VoicePhase.speaking:
+        await stopSpeaking();
+      case VoicePhase.thinking:
+        _utteranceSeq++;
+        _busy = false;
+        _thinkingCue?.cancel();
+        _setVoice(_restingPhase());
+        announce(t('voice.cancelled'), critical: true);
+      case VoicePhase.listening || VoicePhase.hearing:
+        await pauseListening();
+      case VoicePhase.paused || VoicePhase.micDenied || VoicePhase.off:
+        if (!assistanceOn) return;
+        await resumeListening();
+      case VoicePhase.inCall:
+        return;
+    }
+  }
+
+  Future<void> pauseListening() async {
+    _userPaused = true;
+    _busy = false;
+    await _stopListening();
+    _setVoice(VoicePhase.paused);
+    announce(t('voice.paused'), critical: true);
+  }
+
+  Future<void> resumeListening() async {
+    _userPaused = false;
+    await _startListening();
+    if (micOn) announce(t('voice.resumed'), critical: true);
   }
 
   Future<void> repeatAnswer() async {
     final a = lastAnswer;
-    if (a == null) return;
-    _setAsk(AskPhase.speaking);
+    if (a == null) {
+      await _say(t('voice.nothingToRepeat'));
+      return;
+    }
+    _setVoice(VoicePhase.speaking);
     await _say(a.spokenText);
-    _setAsk(AskPhase.done);
   }
 
   Future<void> stopSpeaking() async {
     await speaker.stop();
-    if (askPhase == AskPhase.speaking) _setAsk(AskPhase.done);
+    _speaking = false;
+    _deafUntil = _clock().add(echoTail);
+    if (voice == VoicePhase.speaking) _setVoice(_restingPhase());
   }
 
-  Future<void> _cancelQuestion() async {
-    _maxRec?.cancel();
-    if (askPhase == AskPhase.listening) {
-      await recorder.cancel();
-      await rtc?.pauseCallMicForAi(false);
-      _setAsk(AskPhase.idle);
-    }
-  }
+  // ------------------------------------------------------------------------ calls (UI and voice actions)
 
-  void _askFailed(String message) {
-    askError = message;
-    _setAsk(AskPhase.error);
-    announce(message, critical: true);
-  }
-
-  void _setAsk(AskPhase p) {
-    askPhase = p;
-    if (p != AskPhase.error) askError = null;
-    notifyListeners();
-  }
+  void requestCall() => rtc == null ? announce(t('call.offline'), critical: true) : rtc!.requestCall();
+  void acceptCall() => rtc?.acceptCall();
+  void declineCall() => rtc?.declineCall();
+  void endCall() => rtc?.endCall();
+  void toggleMute() => rtc?.setCallMuted(!(rtc?.userMuted ?? false));
 
   // ------------------------------------------------------------------------ settings & privacy
 
@@ -494,7 +727,9 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
-    _maxRec?.cancel();
+    _thinkingCue?.cancel();
+    _obstacleClear?.cancel();
+    unawaited(_stopListening());
     unawaited(_teardownRtc(rtc));
     _announce.close();
     super.dispose();

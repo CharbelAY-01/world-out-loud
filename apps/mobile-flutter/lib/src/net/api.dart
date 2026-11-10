@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
@@ -44,10 +45,13 @@ class Session {
 }
 
 class Transcript {
-  Transcript(this.text, this.asrMs, this.model);
+  Transcript(this.text, this.asrMs, this.model, {this.noiseOnly = false});
   final String text;
   final double? asrMs;
   final String? model;
+
+  /// The laptop found no usable speech (silence, noise, a known Whisper hallucination): ignore silently.
+  final bool noiseOnly;
 }
 
 class Answer {
@@ -189,23 +193,24 @@ class Api {
   Future<Deletion> eraseSession(String id) async => Deletion.fromJson(await _json('DELETE', '/api/v1/sessions/$id'));
 
   /// Upload a recorded question (AAC in an MP4/M4A container) for server-side Whisper.
-  Future<Transcript> transcribe(File audio, String language) async {
+  /// One hands-free utterance (16 kHz mono WAV, built in memory, never written to storage).
+  Future<Transcript> transcribe(Uint8List wav, String language) async {
     final req = http.MultipartRequest('POST', _u('/api/v1/questions/transcribe'))
       ..headers.addAll(_headers)
       ..fields['language'] = language
       ..files.add(
-        await http.MultipartFile.fromPath(
-          'audio',
-          audio.path,
-          filename: 'question.m4a',
-          contentType: MediaType('audio', 'mp4'),
-        ),
+        http.MultipartFile.fromBytes('audio', wav, filename: 'utterance.wav', contentType: MediaType('audio', 'wav')),
       );
     final j = await _send(
       () async => http.Response.fromStream(await _client.send(req)),
       timeout: const Duration(seconds: 60),
     ) as Map<String, dynamic>;
-    return Transcript((j['text'] ?? '') as String, (j['asr_ms'] as num?)?.toDouble(), j['model'] as String?);
+    return Transcript(
+      (j['text'] ?? '') as String,
+      (j['asr_ms'] as num?)?.toDouble(),
+      j['model'] as String?,
+      noiseOnly: j['noise_only'] == true,
+    );
   }
 
   Future<Answer> ask(

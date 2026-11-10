@@ -30,6 +30,7 @@ from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSession
 from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 
+from app.services.safety.obstacle import ObstacleDetector
 from app.services.webrtc.call import CallError, CallState, Role
 from app.services.webrtc.tracks import ForwardedAudioTrack, ForwardedVideoTrack
 
@@ -76,6 +77,11 @@ class Room:
     first_frame_at: float | None = None
     phone_connected_at: float | None = None
     phone_video_live: bool = False
+    # opt-in "possible obstacle close ahead" cue (the phone user switches it on; OFF by default)
+    obstacle_enabled: bool = False
+    obstacle: ObstacleDetector = field(default_factory=ObstacleDetector)
+    last_obstacle_sample: float = 0.0
+    obstacle_busy: bool = False
 
     def participants(self) -> list[Participant]:
         return ([self.phone] if self.phone else []) + list(self.operators.values())
@@ -94,6 +100,7 @@ class RtcManager:
         on_frame: Callable[[str, np.ndarray, datetime], None],
         on_phone_state: Callable[[str, bool], None],
         publish: Callable[..., None],
+        obstacle_fps: float = 5.0,
     ) -> None:
         self.ice_servers = ice_servers
         self.analysis_interval = 1.0 / max(0.1, analysis_fps)
@@ -104,6 +111,7 @@ class RtcManager:
         self.on_frame = on_frame
         self.on_phone_state = on_phone_state
         self.publish = publish
+        self.obstacle_interval = 1.0 / max(0.5, obstacle_fps)
         self.rooms: dict[str, Room] = {}
         self._ticker: asyncio.Task[None] | None = None
 
@@ -175,6 +183,8 @@ class RtcManager:
             return
         if p.role == "phone" and room.phone is p:
             room.phone = None
+            room.obstacle_enabled = False  # the next connection opts in again explicitly
+            room.obstacle.reset()
             if room.call.phone_left():
                 await self._call_changed(room)
         elif p.role == "operator" and room.operators.pop(p.conn_id, None) is not None:
@@ -242,6 +252,12 @@ class RtcManager:
         elif kind == "mute":
             p.mic_muted = bool(msg.get("muted"))
             await self._broadcast(room, {"type": "mute", "role": p.role, "muted": p.mic_muted})
+        elif kind == "obstacle_cues":
+            if p.role != "phone":
+                raise SignalError("forbidden", "only the phone user can switch obstacle cues")
+            room.obstacle_enabled = bool(msg.get("enabled"))
+            room.obstacle.reset()
+            await p.send({"type": "obstacle_cues", "enabled": room.obstacle_enabled})
         elif kind == "ping":
             await p.send({"type": "pong", "t": msg.get("t"), "server_ms": time.time() * 1000})
         else:
@@ -350,6 +366,14 @@ class RtcManager:
                 for op in list(room.operators.values()):
                     if op.out_video is not None:
                         op.out_video.push(frame)
+                if (
+                    room.obstacle_enabled
+                    and not room.obstacle_busy
+                    and now - room.last_obstacle_sample >= self.obstacle_interval
+                ):
+                    room.last_obstacle_sample = now
+                    room.obstacle_busy = True
+                    self._spawn(p, self._check_obstacle(room, p, frame.to_ndarray(format="gray"), now))
                 if now - room.last_sample >= self.analysis_interval:
                     room.last_sample = now
                     img = frame.to_ndarray(format="bgr24")
@@ -361,6 +385,23 @@ class RtcManager:
             pass
         except Exception:
             logger.exception("phone video pump failed")
+
+    async def _check_obstacle(self, room: Room, p: Participant, grey: np.ndarray, t: float) -> None:
+        try:
+            cue = await asyncio.to_thread(room.obstacle.update, grey, t)
+        finally:
+            room.obstacle_busy = False
+        if cue is None or not room.obstacle_enabled or room.phone is not p:
+            return
+        msg = {"type": "obstacle", "position": cue.position, "ttc_s": round(cue.ttc_s, 2)}
+        with contextlib.suppress(Exception):
+            await p.send(msg)
+        self.publish(
+            "obstacle_cue",
+            session_id=room.session_id,
+            audience="admin",
+            **{k: v for k, v in msg.items() if k != "type"},
+        )
 
     async def _pump_phone_audio(self, room: Room, p: Participant, track: Any) -> None:
         try:
@@ -455,6 +496,12 @@ class RtcManager:
             "call": room.call.snapshot(),
             "video_frames_in": room.video_frames_in,
             "frames_sampled": room.frames_sampled,
+            "obstacle": {
+                "enabled": room.obstacle_enabled,
+                "samples": room.obstacle.samples,
+                "skipped": room.obstacle.skipped,
+                "cues": room.obstacle.cues,
+            },
             "startup_s": round(room.first_frame_at - room.phone_connected_at, 2)
             if room.first_frame_at
             and room.phone_connected_at
