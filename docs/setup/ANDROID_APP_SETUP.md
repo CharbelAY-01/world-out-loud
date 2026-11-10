@@ -39,7 +39,8 @@ REST `/api/v1`, WebRTC signaling over WSS `/api/v1/rtc/signal`, the phone always
    *"Est-ce que je peux passer ?"*, *"Par où ?"*) — are answered from the live camera in walking terms:
    *"Careful: a chair straight ahead, about 1 meter away. On your right: a table. The left side looks more open.
    Move slowly and check with your cane."* or *"The door ahead looks closed. To go through, move slowly and
-   reach forward to find it."* About 6–8 s on the laptop CPU (vision model Qwen3-VL-2B). Never "safe" or
+   reach forward to find it."* About 3 s with the GPU vision model (Qwen3-VL-8B on the Intel Arc, `docs/setup/GPU_VLM_SETUP.md`), 6–8 s
+   on the CPU fallback (Qwen3-VL-2B). Never "safe" or
    "clear"; street crossings: *"I can't judge traffic or crossing lights."*
 
 Known limitation: the app cannot tell the user's voice from other people talking nearby — speech from a person
