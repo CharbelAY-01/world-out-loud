@@ -25,11 +25,14 @@ from app.models.orm import Frame
 from app.services.image_processing.quality import measure
 from app.services.navigation import (
     VLM_NAV_SYSTEM,
+    VLM_TRANSLATE_SYSTEM,
     VlmNavFacts,
+    apply_translation,
     build_layout,
     compose_navigation,
     parse_vlm_nav,
     vlm_nav_prompt,
+    vlm_translate_prompt,
 )
 from app.services.ocr.engine import reading_order
 from app.services.registry import ModelUnavailable
@@ -558,18 +561,25 @@ class AnswerService:
             vlm = self.services.vlm.get()
             out = vlm.generate(
                 VLM_NAV_SYSTEM,
-                vlm_nav_prompt(lang),
+                vlm_nav_prompt(),
                 [img],
                 max_new_tokens=self.s.vlm_nav_max_new_tokens,
                 max_side=self.s.vlm_nav_image_side,
             )
+            self.services.vlm.record(out.elapsed_ms)
+            timings["vlm_ms"] = out.elapsed_ms
+            facts = parse_vlm_nav(out.text, "en")
+            if lang == "fr":  # facts are asked in English (reliable), then translated (text only, short)
+                prompt = vlm_translate_prompt(facts)
+                if prompt is not None:
+                    tr = vlm.generate(VLM_TRANSLATE_SYSTEM, prompt, [], max_new_tokens=60)
+                    timings["vlm_translate_ms"] = tr.elapsed_ms
+                    facts = apply_translation(facts, tr.text)
+            return facts
         except ModelUnavailable:
             return None
         finally:
             self._vlm_lock.release()
-        self.services.vlm.record(out.elapsed_ms)
-        timings["vlm_ms"] = out.elapsed_ms
-        return parse_vlm_nav(out.text, lang)
 
     def _try_vlm(
         self, pq: ParsedQuery, rr: RetrievalResult, fallback: ComposedAnswer, timings: dict[str, float]

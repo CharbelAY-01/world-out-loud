@@ -80,3 +80,80 @@ class HfVlm:
         new_tokens = ids[:, inputs["input_ids"].shape[1] :]
         text = self.processor.batch_decode(new_tokens, skip_special_tokens=True)[0].strip()
         return VlmOutput(text=text, elapsed_ms=(time.perf_counter() - t0) * 1000.0, model=self.model_id)
+
+
+class LlamaCppVlm:
+    """A local llama.cpp ``llama-server`` (OpenAI-compatible) running a GGUF VLM on the laptop's GPU.
+
+    Used for the Intel Arc iGPU through llama.cpp's Vulkan build (see scripts/windows/start-vlm-gpu.ps1). The
+    server listens on 127.0.0.1 only; images never leave the laptop. If it is not running, ``generate`` raises
+    ``ModelUnavailable`` and the answer falls back to the evidence-only / detections-only composition.
+    """
+
+    def __init__(
+        self, base_url: str, label: str, max_new_tokens: int, timeout_s: float, transport: Any = None
+    ) -> None:
+        import httpx
+
+        self.base_url = base_url.rstrip("/")
+        self.model_id = f"{label} (llama.cpp GPU)"
+        self.max_new_tokens = max_new_tokens
+        self._http = httpx.Client(timeout=timeout_s, transport=transport)
+        # fail at load time (not on the first question) if the GPU server is not up
+        self._check()
+
+    def _check(self) -> None:
+        import httpx
+
+        from app.services.registry import ModelUnavailable
+
+        try:
+            r = self._http.get(f"{self.base_url}/health", timeout=3.0)
+        except httpx.HTTPError as exc:
+            raise ModelUnavailable(
+                f"llama-server not reachable at {self.base_url}: {type(exc).__name__}"
+            ) from exc
+        if r.status_code != 200:
+            raise ModelUnavailable(f"llama-server not ready ({r.status_code})")
+
+    def generate(
+        self,
+        system: str,
+        user_text: str,
+        images_bgr: list[np.ndarray],
+        *,
+        max_new_tokens: int | None = None,
+        max_side: int = 512,
+    ) -> VlmOutput:
+        import base64
+
+        import httpx
+
+        from app.services.registry import ModelUnavailable
+
+        t0 = time.perf_counter()
+        content: list[dict[str, Any]] = []
+        for b in images_bgr:
+            h, w = b.shape[:2]
+            s = min(1.0, float(max_side) / max(h, w))
+            if s < 1.0:
+                b = cv2.resize(b, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+            ok, buf = cv2.imencode(".jpg", b, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            if ok:
+                url = "data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
+                content.append({"type": "image_url", "image_url": {"url": url}})
+        content.append({"type": "text", "text": user_text})
+        body = {
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": content}],
+            "temperature": 0,
+            "max_tokens": max_new_tokens or self.max_new_tokens,
+            "cache_prompt": False,
+        }
+        try:
+            r = self._http.post(f"{self.base_url}/v1/chat/completions", json=body)
+            r.raise_for_status()
+            data = r.json()
+        except httpx.HTTPError as exc:
+            raise ModelUnavailable(f"llama-server request failed: {type(exc).__name__}") from exc
+        text = str(data["choices"][0]["message"].get("content") or "").strip()
+        return VlmOutput(text=text, elapsed_ms=(time.perf_counter() - t0) * 1000.0, model=self.model_id)

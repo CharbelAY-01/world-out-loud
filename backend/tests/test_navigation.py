@@ -121,6 +121,68 @@ def test_parse_vlm_lines_and_bullets() -> None:
     )
 
 
+def test_vlm_colours_and_unverified_quoted_sign_text_are_not_spoken() -> None:
+    """Live GPU run (Qwen3-VL-4B, 2026-11-10) produced exactly these lines."""
+    f = parse_vlm_nav(
+        'Ahead: a door with a red "PUSH" sign\nLeft: a grey wall\n'
+        'Right: a blue sign with white text reading "ROOM 204"\nWay: blocked\nDoor: closed'
+    )
+    assert f.ahead == "a door with a sign"
+    assert f.left == "a wall"
+    assert f.right == "a sign with text"
+    for v in (f.ahead, f.left, f.right):
+        assert not any(c in v for c in ("red", "grey", "blue", "white", "PUSH", "204", '"'))
+
+
+def test_closed_door_ahead_beats_the_vlm_calling_it_blocked() -> None:
+    lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
+    facts = parse_vlm_nav("Ahead: a door\nLeft: nothing\nRight: nothing\nWay: blocked\nDoor: closed")
+    a = compose("en", lay, facts=facts)
+    assert a.endswith("The door ahead looks closed. To go through, move slowly and reach forward to find it.")
+    # but a measured close obstacle (a chair in front of the door) still comes first
+    lay2 = build_layout(
+        [("door", 0.5, [0.4, 0.1, 0.6, 0.7]), ("chair", 0.9, [0.35, 0.35, 0.65, 0.95])], *PORTRAIT
+    )
+    assert compose("en", lay2, facts=facts).startswith("Careful: a chair straight ahead")
+
+
+def test_french_answers_ask_facts_in_english_then_translate() -> None:
+    """Measured: asked for French values the VLM answered in English, wrote "rien" everywhere or echoed the
+    template; facts are therefore asked in English and only the three short descriptions are translated."""
+    from app.services.navigation import apply_translation, vlm_nav_prompt, vlm_translate_prompt
+
+    assert vlm_nav_prompt("fr") == vlm_nav_prompt("en")
+    facts = parse_vlm_nav(
+        "Ahead: a door, a few steps away\nLeft: a wall\nRight: nothing\nWay: open\nDoor: closed"
+    )
+    p = vlm_translate_prompt(facts)
+    assert p is not None and "\nAhead: a door, a few steps away" in p and "\nLeft: a wall" in p
+    assert "\nRight:" not in p, "an empty fact is not sent for translation"
+    fr = apply_translation(facts, "Ahead: une porte, à quelques pas\nLeft: un mur")
+    assert (fr.ahead, fr.left, fr.right, fr.way, fr.door) == (
+        "une porte, à quelques pas",
+        "un mur",
+        "",
+        "open",
+        "closed",
+    )
+    # a "translation" that is still English is not spoken by the French voice
+    still_en = apply_translation(facts, "Ahead: a door, a few steps away\nLeft: the wall")
+    assert still_en.ahead == "" and still_en.left == "" and still_en.door == "closed"
+    assert vlm_translate_prompt(parse_vlm_nav("Way: open")) is None, "nothing to translate -> no second call"
+
+
+def test_template_echo_and_french_categorical_words() -> None:
+    f = parse_vlm_nav(
+        "Ahead: <the main thing straight ahead>\nLeft: <what is on the left side, or nothing>\n"
+        "Way: ouvert\nDoor: fermée",
+        "fr",
+    )
+    assert f.ahead == "" and f.left == "" and f.way == "open" and f.door == "closed"
+    g = parse_vlm_nav("Way: en partie bloqué\nDoor: pas de porte")
+    assert (g.way, g.door) == ("partly", "none")
+
+
 def test_parse_vlm_drops_unsafe_free_text_and_garbage() -> None:
     f = parse_vlm_nav("Ahead: the path is clear, you can walk\nLeft: nothing visible\nWay: open\nDoor: open")
     assert f.ahead == "" and f.left == "" and f.way == "open" and f.door == "open"
@@ -136,6 +198,26 @@ def test_french_answer_never_speaks_english_vlm_text() -> None:
     lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
     a = compose("fr", lay, facts=f)
     assert a.startswith("Devant vous : une porte, à environ 2,5 mètres.") and "the door" not in a
+
+
+@pytest.mark.parametrize(
+    "lang,raw,spoken",
+    [
+        ("en", "door with sign", "a door with sign"),  # live 8B output, 2026-11-10
+        ("en", "A door with a sign above it", "a door with a sign above it"),
+        ("en", "exit sign", "an exit sign"),
+        ("en", "two chairs", "two chairs"),
+        ("en", "Plain wall", "Plain wall"),  # unknown first word: left unchanged
+        ("fr", "porte avec panneau", "une porte avec panneau"),  # live 8B output, 2026-11-10
+        ("fr", "mur", "un mur"),
+        ("fr", "une plante", "une plante"),
+        ("fr", "l'entrée", "l'entrée"),
+    ],
+)
+def test_missing_articles_are_added_for_speech(lang: str, raw: str, spoken: str) -> None:
+    from app.services.navigation import with_article
+
+    assert with_article(lang, raw) == spoken
 
 
 def test_bare_label_from_the_vlm_gets_an_article() -> None:
@@ -249,17 +331,18 @@ def test_no_composed_answer_ever_contains_a_safety_claim() -> None:
 class FakeVlm:
     model_id = "fake-vlm"
 
-    def __init__(self, text: str) -> None:
-        self.text = text
-        self.calls: list[tuple[str, int | None]] = []
+    def __init__(self, *texts: str) -> None:
+        self.texts = list(texts)  # one reply per call; the last one repeats
+        self.calls: list[tuple[str, int | None, int]] = []
 
     def generate(self, system: str, user_text: str, images_bgr: list[Any], **kw: Any) -> VlmOutput:
-        self.calls.append((user_text, kw.get("max_new_tokens")))
-        return VlmOutput(text=self.text, elapsed_ms=5.0, model=self.model_id)
+        self.calls.append((user_text, kw.get("max_new_tokens"), len(images_bgr)))
+        text = self.texts.pop(0) if len(self.texts) > 1 else self.texts[0]
+        return VlmOutput(text=text, elapsed_ms=5.0, model=self.model_id)
 
 
-def _install_vlm(api: Api, text: str) -> FakeVlm:
-    fake = FakeVlm(text)
+def _install_vlm(api: Api, *text: str) -> FakeVlm:
+    fake = FakeVlm(*text)
     slot = ModelSlot("vlm", fake.model_id, lambda: fake, "test-double")
     api.st.services.registry.register(slot)
     api.st.services.vlm = slot
@@ -291,14 +374,24 @@ def test_can_i_pass_uses_the_live_frame_detections_and_answers(api: Api) -> None
 def test_vlm_facts_are_used_for_walking_questions_in_french(api: Api) -> None:
     _, dev = api.pair()
     sid = api.session(dev, language="fr")
-    vlm = _install_vlm(api, "Ahead: un couloir\nLeft: une plante\nRight: rien\nWay: open\nDoor: no door")
+    vlm = _install_vlm(
+        api,
+        "Ahead: a corridor\nLeft: a plant\nRight: nothing\nWay: open\nDoor: no door",  # facts, in English
+        "Ahead: un couloir\nLeft: une plante",  # the text-only translation call
+    )
     _live(api, scene_image("blank_wall"))
     api.fakes["detector"].override = []
     a = api.ask(dev, sid, "Est-ce que je peux avancer ?", "fr")
     assert a["mode"] == "guidance" and "fake-vlm" in a["model"]
     assert a["text"].startswith("Devant vous : un couloir. À votre gauche : une plante.")
     assert "Le passage devant semble ouvert sur l'image" in a["text"]
-    assert vlm.calls and "in French" in vlm.calls[0][0]
+    assert len(vlm.calls) == 2
+    assert vlm.calls[0][0].startswith("Fill in these five lines") and vlm.calls[0][2] == 1, (
+        "facts: image + English"
+    )
+    assert vlm.calls[1][0].startswith("Traduis en français") and vlm.calls[1][2] == 0, (
+        "translation: text only"
+    )
 
 
 def test_a_vlm_that_claims_safety_is_never_spoken(api: Api) -> None:

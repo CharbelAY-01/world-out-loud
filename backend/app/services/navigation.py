@@ -20,6 +20,7 @@ import math
 import re
 from dataclasses import dataclass, field
 
+from app.services.retrieval.query_parser import FR_FEMININE, LABEL_FR
 from app.services.safety.policy import contains_unsafe_claim
 from app.services.tts.phrases import article, join_items, label, t
 
@@ -149,21 +150,47 @@ VLM_NAV_SYSTEM = (
 )
 
 
-def vlm_nav_prompt(language: str) -> str:
-    lang = "French" if language == "fr" else "English"
-    keep = (
-        " Keep the line names Ahead, Left, Right, Way and Door in English, and for Way and Door use exactly one of "
-        "the English words given."
-        if language == "fr"
-        else ""
-    )
+def vlm_nav_prompt(language: str = "en") -> str:
+    """Always English: measured (2026-11-10, Qwen3-VL-2B/4B) - asked for French values the model either answered in
+    English, wrote "rien" everywhere, or echoed the template. French answers translate the facts afterwards
+    (``vlm_translate_prompt``)."""
+    del language
     return (
-        f"Fill in these five lines with a few words each, in {lang}.{keep}\n"
+        "Fill in these five lines with a few words each, in English.\n"
         "Ahead: <the main thing straight ahead, and whether it is close, a few steps away or far>\n"
         "Left: <what is on the left side, or nothing>\n"
         "Right: <what is on the right side, or nothing>\n"
         "Way: <open, partly blocked, blocked, or cannot tell>\n"
         "Door: <open, closed, no door, or cannot tell>"
+    )
+
+
+VLM_TRANSLATE_SYSTEM = "Tu traduis de courtes descriptions de l'anglais vers le français, sans rien ajouter."
+
+
+def vlm_translate_prompt(facts: VlmNavFacts) -> str | None:
+    """Second, text-only call for French answers: translate the three short free-text facts (None if nothing)."""
+    lines = [
+        f"{k.capitalize()}: {getattr(facts, k)}" for k in ("ahead", "left", "right") if getattr(facts, k)
+    ]
+    if not lines:
+        return None
+    return (
+        "Traduis en français ces descriptions, une par ligne. Garde les mots Ahead, Left, Right au début des "
+        "lignes et n'ajoute rien d'autre.\n" + "\n".join(lines)
+    )
+
+
+def apply_translation(facts: VlmNavFacts, translated: str) -> VlmNavFacts:
+    """Replace the English free text with the French translation; anything missing or still English is dropped."""
+    fr = parse_vlm_nav(translated, "fr")
+    return VlmNavFacts(
+        ahead=fr.ahead if facts.ahead else "",
+        left=fr.left if facts.left else "",
+        right=fr.right if facts.right else "",
+        way=facts.way,
+        door=facts.door,
+        raw=facts.raw + "\n--- fr ---\n" + translated,
     )
 
 
@@ -189,8 +216,25 @@ class VlmNavFacts:
         return bool(self.ahead or self.left or self.right or self.way != "unknown")
 
 
+_QUOTED_TEXT = re.compile(
+    r"\s*(?:reading|that reads|saying|which says|qui dit|indiquant|avec écrit)?\s*[\"“«][^\"”»]*[\"”»]?", re.I
+)
+_COLOUR_WORD = re.compile(
+    r"\b(red|blue|green|yellow|brown|white|black|grey|gray|orange|purple|pink|wooden|"
+    r"rouge|rouges|bleue?s?|verte?s?|jaunes?|marron|blanche?s?|noire?s?|grise?s?|violette?s?|roses?|en bois)\b\s*",
+    re.I,
+)
+
+
 def _clean(value: str) -> str:
-    v = value.strip().strip('<>"“”«» ').rstrip(".;,")
+    if "<" in value or ">" in value:  # the model echoed the template placeholder instead of answering
+        return ""
+    v = value.strip().rstrip(".;,")
+    # sign text quoted by the VLM is not verified by OCR here ("what does the sign say?" reads it properly), and
+    # colours cannot be checked against detections: neither is spoken from the VLM (same rule as answering.py)
+    v = _QUOTED_TEXT.sub("", v)
+    v = _COLOUR_WORD.sub("", v)
+    v = re.sub(r"\s{2,}", " ", v).strip(' ,.;"“”«»')
     if not v or _EMPTY.match(v) or contains_unsafe_claim(v):
         return ""
     return v[:70]
@@ -250,26 +294,26 @@ def parse_vlm_nav(text: str, language: str = "en") -> VlmNavFacts:
             if language == "fr" and v and looks_english(v):
                 v = ""  # the categorical Way/Door fields and the French detection labels still answer
             setattr(f, k, v)
-        elif k == "way":
+        elif k == "way":  # English words as asked; French ones accepted too ("ouvert", "bloqué", "en partie")
             v = value.lower()
             f.way = (
                 "partly"
-                if "part" in v
+                if re.search(r"part|en partie", v)
                 else "blocked"
-                if "block" in v
+                if re.search(r"block|bloqu", v)
                 else "open"
-                if re.search(r"\bopen\b", v)
+                if re.search(r"\bopen\b|\bouvert", v)
                 else "unknown"
             )
         else:
             v = value.lower()
             f.door = (
                 "none"
-                if re.search(r"\bno door\b|\bnone\b", v)
+                if re.search(r"\bno door\b|\bnone\b|pas de porte|aucune", v)
                 else "closed"
-                if "closed" in v or "shut" in v
+                if re.search(r"closed|shut|ferm", v)
                 else "open"
-                if re.search(r"\bopen\b", v)
+                if re.search(r"\bopen\b|\bouvert", v)
                 else "unknown"
             )
     return f
@@ -297,6 +341,120 @@ def _dist(lang: str, d: float | None, cut: bool = False) -> str:
     # English: "1 meter", "1.5 meters"; French: singular below 2 ("1,5 metre"), plural from 2
     singular = m == 1.0 if lang == "en" else m < 2.0
     return t(lang, "nav_dist_m", m=num, unit=t(lang, "nav_unit_one" if singular else "nav_unit_many"))
+
+
+_NOUNS_EN = set(HEIGHT_M) | {
+    "wall",
+    "sign",
+    "corridor",
+    "hallway",
+    "staircase",
+    "pole",
+    "post",
+    "tree",
+    "shelf",
+    "counter",
+    "desk",
+    "room",
+    "floor",
+    "glass door",
+    "doorway",
+    "opening",
+    "column",
+    "pillar",
+    "cabinet",
+    "box",
+    "curb",
+    "step",
+    "ramp",
+    "bin",
+    "exit sign",
+    "exit",
+    "elevator",
+    "escalator",
+}
+_NOUNS_FR = set(LABEL_FR.values()) | {
+    "mur",
+    "panneau",
+    "couloir",
+    "escalier",
+    "poteau",
+    "arbre",
+    "étagère",
+    "comptoir",
+    "bureau",
+    "pièce",
+    "sol",
+    "ouverture",
+    "colonne",
+    "pilier",
+    "armoire",
+    "boîte",
+    "trottoir",
+    "marche",
+    "rampe",
+    "poubelle",
+    "porte",
+}
+_FR_FEM_EXTRA = {
+    "étagère",
+    "pièce",
+    "ouverture",
+    "colonne",
+    "armoire",
+    "boîte",
+    "marche",
+    "rampe",
+    "poubelle",
+}
+_DETERMINERS = {
+    "a",
+    "an",
+    "the",
+    "some",
+    "two",
+    "three",
+    "several",
+    "many",
+    "no",
+    "one",
+    "another",
+    "this",
+    "that",
+    "un",
+    "une",
+    "le",
+    "la",
+    "les",
+    "l",
+    "des",
+    "du",
+    "de",
+    "deux",
+    "trois",
+    "plusieurs",
+    "ce",
+    "cette",
+    "aucun",
+}
+
+
+def with_article(lang: str, text: str) -> str:
+    """Small VLMs often drop the article ("door with sign", "porte avec panneau"); spoken text needs it."""
+    words = text.split()
+    if not words:
+        return text
+    first = words[0].lower().strip(",.")
+    if first.split("'")[0] in _DETERMINERS or first in _DETERMINERS:
+        return text[0].lower() + text[1:] if lang == "en" and first in ("a", "an", "the") else text
+    if lang == "fr":
+        if first in _NOUNS_FR:
+            fem = first in FR_FEMININE or first in _FR_FEM_EXTRA
+            return f"{'une' if fem else 'un'} {text[0].lower() + text[1:]}"
+        return text
+    if first in _NOUNS_EN or " ".join(words[:2]).lower() in _NOUNS_EN:
+        return f"{'an' if first[0] in 'aeiou' else 'a'} {text[0].lower() + text[1:]}"
+    return text
 
 
 def _item_name(lang: str, i: NavItem) -> str:
@@ -348,8 +506,7 @@ def compose_navigation(
         parts.append(t(lang, "nav_close_unknown"))
     elif facts is not None and facts.ahead:
         what = facts.ahead
-        if lang == "en" and what.lower() in HEIGHT_M:  # a bare label ("door") reads better as "a door"
-            what = f"{article(lang, what.lower())} {what.lower()}"
+        what = with_article(lang, what)
         for i in ahead_items:
             if label(lang, i.label).lower() in what.lower() or i.label in what.lower():
                 dist = _dist(lang, i.distance_m, i.cut_bottom)
@@ -367,7 +524,7 @@ def compose_navigation(
         vlm_text = getattr(facts, side) if facts is not None else ""
         near = [i for i in layout.side(side) if i.label in OBSTACLES or i.label == "door"][:2]
         if vlm_text:
-            parts.append(t(lang, f"nav_{side}", what=vlm_text))
+            parts.append(t(lang, f"nav_{side}", what=with_article(lang, vlm_text)))
         elif near:
             parts.append(t(lang, f"nav_{side}", what=join_items(lang, [_item_phrase(lang, i) for i in near])))
 
@@ -390,14 +547,20 @@ def compose_navigation(
     right_open = layout.side_is_open("right") and not (facts is not None and facts.right)
     if crossing:
         parts.append(t(lang, "nav_crossing"))
-    elif blocked is not None or looming_ahead or vlm_way == "blocked":
+    elif blocked is not None or looming_ahead:  # a measured close obstacle comes first
         if left_open != right_open:
             parts.append(t(lang, "nav_go_side", side=_side_word(lang, "left" if left_open else "right")))
         else:
             parts.append(t(lang, "nav_stop"))
     elif closed_door_ahead:
-        # "the way looks open" would be wrong: nobody walks through a closed door
+        # "the way looks open" would be wrong (nobody walks through a closed door), and the VLM often calls a
+        # closed door "blocked" - the door advice is the useful one
         parts.append(t(lang, "nav_door_closed_ahead"))
+    elif vlm_way == "blocked":
+        if left_open != right_open:
+            parts.append(t(lang, "nav_go_side", side=_side_word(lang, "left" if left_open else "right")))
+        else:
+            parts.append(t(lang, "nav_stop"))
     elif vlm_way == "partly":
         parts.append(t(lang, "nav_partly"))
     elif vlm_way == "open":
