@@ -443,6 +443,8 @@ class RtcController extends ChangeNotifier {
         attempt = 0;
         error = null;
       });
+      // WebRTC puts Android in call mode (earpiece routing); keep everything on the loudspeaker
+      unawaited(media.setSpeakerphone(true));
       if (call.phase == CallPhase.active && _callConsented) unawaited(_openCallMic());
       _emit(Connected(first));
     } else if (s == 'disconnected') {
@@ -497,7 +499,8 @@ class RtcController extends ChangeNotifier {
     );
     _set(() => call = next);
     _pc?.setRemoteAudioEnabled(phase == CallPhase.active);
-    unawaited(media.setSpeakerphone(phase == CallPhase.active));
+    // loudspeaker for the whole session (spoken answers AND calls), never the earpiece
+    if (!_stopped) unawaited(media.setSpeakerphone(true));
     if (phase == CallPhase.active && _callConsented) unawaited(_openCallMic());
     if (phase == CallPhase.idle) {
       _callConsented = false;

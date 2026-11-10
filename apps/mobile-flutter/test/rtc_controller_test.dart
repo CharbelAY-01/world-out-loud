@@ -60,6 +60,9 @@ void main() {
     expect(events.whereType<Connected>().single.first, isTrue);
     expect(media.peer.micAttached, isFalse);
     expect(media.peer.remoteEnabled, isFalse, reason: 'helper audio muted outside a call');
+    expect(media.speaker, isTrue, reason: 'spoken answers on the loudspeaker, not the earpiece');
+    await c.stop();
+    expect(media.speaker, isFalse, reason: 'audio route restored when assistance stops');
   });
 
   test('incoming call: no microphone while ringing; mic only after Accept AND server says active', () async {
