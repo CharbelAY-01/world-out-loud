@@ -96,6 +96,16 @@ class FrameProcessor:
         self._thread: threading.Thread | None = None
         self.stage = "idle"
         self._last_refresh: dict[str, float] = {}
+        self._hold_until = 0.0
+
+    # ---------- CPU sharing ----------
+    def hold(self, seconds: float) -> None:
+        """Skip background frame analysis for a while: a walking question needs the CPU for the VLM right now.
+        Frames sampled meanwhile are dropped (the live stream goes on); explicit on-demand frames still run."""
+        self._hold_until = max(self._hold_until, time.monotonic() + seconds)
+
+    def release(self) -> None:
+        self._hold_until = 0.0
 
     # ---------- lifecycle ----------
     def start(self) -> None:
@@ -182,6 +192,9 @@ class FrameProcessor:
             task = self.q.get()
             if task is None:
                 return
+            if task.done is None and time.monotonic() < self._hold_until:
+                self._stats(task.session_id).dropped += 1
+                continue
             try:
                 task.result.update(self.process(task))
             except Exception as exc:

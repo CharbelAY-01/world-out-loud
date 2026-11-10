@@ -450,7 +450,7 @@ def search(
     elif p.role != "admin":
         raise HTTPException(400, "session_id required")
     pq = parse_query(body.query, body.language)
-    if pq.intent in ("describe", "identity", "safety", "emotion"):
+    if pq.intent in ("describe", "identity", "navigate", "emotion"):
         pq.intent = "general"
     if pq.temporal == "now":
         pq.temporal = "recent"
