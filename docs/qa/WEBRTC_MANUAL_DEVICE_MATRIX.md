@@ -34,11 +34,17 @@ Setup: [ANDROID_APP_SETUP.md](../setup/ANDROID_APP_SETUP.md). Record phone model
 | # | scenario | expected | result |
 |---|---|---|---|
 | N1 | Install APK (adb or file), open | app named "World Out Loud"; language screen; TalkBack reads the heading | |
-| N2 | Onboarding eyes-closed with TalkBack | language → consent (checkbox state read) → typed 6-digit code → paired, no certificate installed in Android settings | |
-| N3 | Start assistance | camera permission prompt only now; "Camera connected…" spoken once; dashboard Live shows video | |
-| N4 | Ask AI (tap / tap) about a sign | mic permission prompt first time; answer spoken once; Repeat works | |
+| N2 | Onboarding eyes-closed with TalkBack | language → consent (checkbox state read; mentions the listening microphone) → obstacle warnings choice (limits read before the buttons) → typed 6-digit code → paired, no certificate installed in Android settings | |
+| N3 | Start assistance | camera then microphone permission prompts only now; "Camera connected. I am listening…" spoken once from the **loudspeaker**; dashboard Live shows video | |
+| N4 | Hands-free question about a sign (no button) | just speak; status Listening → Hearing → Thinking → Speaking; answer spoken once; dashboard shows the question with input mode voice; "repeat" repeats it | |
 | N5 | Dashboard Call user → Accept | dialog focused and read; helper audible on loudspeaker; phone audible on laptop; mute; End call | |
-| N6 | Ask AI during a call | call mic released while recording (helper hears nothing), question transcribed (not silent), call mic back after | |
+| N6 | Microphone hand-over around a call | say "accept" to the incoming call; helper hears the user (hands-free listener released the mic first); after End call the app listens again and answers a question | |
 | N7 | Wi-Fi off 10 s / on | "Connection lost. Reconnecting, attempt n of 8." then "Connection restored." | |
-| N8 | Stop assistance; Erase my session; Unpair | camera indicator off; counts announced; dashboard session gone | |
+| N8 | Stop assistance; Erase my session; Unpair | camera **and microphone** indicators off; counts announced; dashboard session gone | |
+| N9 | Noise while listening: clap, cough, door, music, street, TV | nothing spoken, no question on the dashboard (or at most an "I'm not sure" if the TV says a sentence) — record how many false questions in 5 min | |
+| N10 | Echo: ask a question with the volume at maximum | the app never answers its own answer; TalkBack reading buttons is not taken as a question | |
+| N11 | Commands EN and FR | repeat / pause (big button → Listen again) / help / call my helper; FR: répète / pause / aide / appelle mon aide; a question containing "help" still answered | |
+| N12 | Obstacle warnings on: walk slowly toward a textured wall, a door, a person | vibration (3 pulses) + "Careful, something may be close ahead" before reaching it; record distance and misses | |
+| N13 | Obstacle false alarms: corridor walk, phone pointed at the floor, turning around | record false warnings per minute; warnings never say "safe" or "clear" | |
+| N14 | Obstacle warnings off (Settings or "obstacle warnings off") | no vibration, no warning while walking toward a wall | |
 

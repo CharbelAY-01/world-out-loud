@@ -8,6 +8,10 @@ phrases are produced by the app's own speech (Web Speech API) or announced by th
 
 > The app is a helper, not a mobility aid. It never says a path is "safe" and does not recognise faces.
 
+> **Two phone apps.** Sections 1–6 describe the **browser app** (`apps/mobile-pwa`, Ask AI button). The
+> installable **Android app** (`apps/mobile-flutter`) is **hands-free** — see
+> [Native Android app: hands-free journey](#native-android-app-hands-free-journey) at the end.
+
 **Status of evidence.** All journeys below are exercised by automated tests with Chromium's fake camera and
 microphone (`apps/mobile-pwa/e2e/journey.spec.ts`, `e2e/call.spec.ts`, `e2e-integrated/demo.spec.ts`) and by
 unit tests (`src/call.test.tsx`, `src/**/*.test.tsx`). **They have not yet been performed with TalkBack or
@@ -127,3 +131,31 @@ background.
 Record results (device, OS, browser versions, pass/fail, notes) in
 [WEBRTC_MANUAL_DEVICE_MATRIX.md](../qa/WEBRTC_MANUAL_DEVICE_MATRIX.md) and
 [ACCESSIBILITY_MANUAL_REPORT.md](../qa/ACCESSIBILITY_MANUAL_REPORT.md).
+
+## Native Android app: hands-free journey
+Phrases quoted from `apps/mobile-flutter/lib/src/l10n.dart` (English; French for every key). Evidence:
+`apps/mobile-flutter/test/app_test.dart` and `test/voice_test.dart` with a fake microphone and server —
+**not yet performed with TalkBack on the physical phone** (`MANUAL TEST REQUIRED`, matrix rows N1–N14).
+
+1. **Setup (once):** language → *"Before you start"* (tick, *Accept and continue*; it now says the microphone
+   listens during assistance and that only short speech clips go to the laptop, not stored) → *"Obstacle
+   warnings"* (limits read first; *Turn on obstacle warnings* or *Not now*) → pairing code.
+2. **Start:** one very large *Start assistance* button. After the camera and microphone prompts the phone says
+   *"Camera connected. I am listening: just ask your question. Say help to hear what you can say."*
+3. **Asking:** just speak — *"What does that sign say?"*. A short vibration means "I heard you"; the status
+   banner reads *Listening* → *Hearing you…* → *Thinking…* (*"Still looking."* if it takes long) → *Speaking*;
+   the answer is spoken once from the loudspeaker. Coughs, claps and background noise are ignored without a word.
+4. **The big button** in the middle always does the obvious thing and says so to TalkBack (*"Listening. Pause
+   listening"*, *"Speaking. Stop talking"*, *"Thinking. Cancel"*, *"Listening paused. Listen again"*). Below it:
+   *Repeat*, *Speak to a person*, *Stop assistance* (confirmation, Cancel first).
+5. **By voice:** *repeat*, *pause*, *help*, *call my helper*, *accept* / *decline* (incoming call), *end call*,
+   *obstacle warnings on* / *off* (French: *répète*, *pause*, *aide*, *appelle mon aide*, *accepte* / *refuse*,
+   *raccroche*, *active* / *désactive les alertes d'obstacles*).
+6. **Calls:** during a call the microphone belongs to the call (*"On a call with your helper"*); after *End call*
+   the app listens again.
+7. **Obstacle warnings (if turned on):** three strong vibrations and *"Careful, something may be close ahead."*
+   (or *on your left / right*). They can miss things and can warn when nothing is there; they never say the way
+   is clear — keep using the cane or guide dog.
+8. **In a conversation with someone nearby,** say *pause* (or tap the big button): the app cannot tell your voice
+   from other voices.
+

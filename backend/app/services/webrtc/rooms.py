@@ -481,6 +481,18 @@ class RtcManager:
             with contextlib.suppress(Exception):
                 await part.send(msg)
 
+    def looming_ahead(self, session_id: str, ttc_s: float = 2.5) -> bool:
+        """True if the opt-in looming detector saw something expanding fast AHEAD within the last second."""
+        room = self.rooms.get(session_id)
+        if room is None or not room.obstacle_enabled:
+            return False
+        det = room.obstacle
+        bands = det.last
+        if bands is None or time.monotonic() - det.last_t > 1.0:
+            return False
+        r = bands.get("ahead")
+        return r is not None and r.ttc_s is not None and r.ttc_s < ttc_s
+
     def latest_frame(self, session_id: str) -> tuple[np.ndarray, datetime] | None:
         room = self.rooms.get(session_id)
         return room.latest_frame if room else None
