@@ -163,3 +163,17 @@ $env:WOL_IT_SERVER="https://127.0.0.1:8446"; $env:WOL_IT_CA="..\..\certs\share\W
 What the tests cannot prove: camera capture, WebRTC media, loudspeaker routing, the phone's echo canceller, the
 detector on real voices in real rooms, TalkBack behaviour, vibration strength, microphone hand-over between the
 hands-free listener and a call, and the obstacle cue while really walking — these need the physical phone.
+
+## Phone sensors (all optional; a missing sensor or a refused permission only turns that feature off)
+| sensor | what the app does with it | status |
+|---|---|---|
+| GPS (opt-in: Settings or "location on") | "Where am I?" → street, area, city (phone's Android geocoder, i.e. Google's location service), facing direction, honest accuracy ("not precise enough for a narrow sidewalk or indoor turns"); position shared with the helper's dashboard (map link); **"Emergency"** shares the position once even if sharing is off and calls the helper | unit + widget + real-WebRTC tests; real GPS **MANUAL** |
+| Compass (magnetometer + accelerometer) | heading of the back camera (tilt-compensated) for "where am I" / "which way am I facing?" | maths unit-tested; real **MANUAL** |
+| Accelerometer / gyroscope | steps ("how many steps"), "camera points at the floor – raise the phone", turning on the spot → server suppresses optical-flow obstacle cues for 0.8 s (fewer false alarms) | maths unit-tested; real **MANUAL** |
+| Barometer | "You seem to have gone up about 1 floor, probably by stairs / by lift" (≥ 2.6 m settled 3 s; stairs if ≥ 8 steps meanwhile; slow weather drift ignored) | unit-tested; real **MANUAL** |
+| Depth camera (ToF) | **detected only** (Settings shows "found (not used yet)"): streaming DEPTH16 next to the WebRTC camera needs a native Camera2 pipeline – future work | probe only |
+| Wi-Fi / BLE beacons, NaviLens | **not implemented**: beacons need installed + labelled tags; NaviLens is a licensed commercial SDK | – |
+
+Battery: motion 25 Hz, compass 10 Hz, barometer 1 Hz, GPS every 10 m, all only while assistance runs; the speech
+detector reads 20 ms frames straight from the microphone buffer (no per-sample list copies). Nothing is stored on the
+laptop: the last position is kept in memory and forgotten when the phone disconnects.

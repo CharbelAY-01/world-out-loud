@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Only if you turn on location sharing: tells you where you are and lets your helper find you in an emergency.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>World Out Loud sends the back camera's video to your paired laptop while assistance is on, so it can read signs and describe what is in front of you.</string>
 	<key>NSMicrophoneUsageDescription</key>

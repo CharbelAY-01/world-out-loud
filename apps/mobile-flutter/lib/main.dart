@@ -12,6 +12,7 @@ import 'src/app_state.dart';
 import 'src/net/api.dart';
 import 'src/rtc/rtc_controller.dart';
 import 'src/rtc/webrtc_media.dart';
+import 'src/sensing.dart';
 import 'src/speech.dart';
 import 'src/voice.dart';
 import 'src/ui/screens.dart';
@@ -86,6 +87,7 @@ Future<void> main() async {
       channelFactory: (uri) => IoSignalChannel.connect(uri, buildHttpClient(ctx)),
     ),
     speaker: TtsSpeaker(),
+    sensors: DeviceSensors(),
     mic: RecordMicStream(),
     haptic: deviceHaptic,
     keepAwake: (on) async {

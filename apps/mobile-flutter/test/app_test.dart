@@ -10,6 +10,7 @@ import 'package:world_out_loud/src/app_state.dart';
 import 'package:world_out_loud/src/l10n.dart';
 import 'package:world_out_loud/src/net/api.dart';
 import 'package:world_out_loud/src/rtc/rtc_controller.dart';
+import 'package:world_out_loud/src/sensing.dart';
 
 import 'fakes.dart';
 
@@ -107,6 +108,7 @@ class Harness {
   final channel = FakeChannel();
   final speaker = FakeSpeaker();
   final mic = FakeMic();
+  final sensors = FakeSensors();
   final haptics = <Haptic>[];
   late final AppState state = AppState(
     store: store,
@@ -120,6 +122,7 @@ class Harness {
     ),
     speaker: speaker,
     mic: mic,
+    sensors: sensors,
     haptic: (k) async => haptics.add(k),
     echoTail: Duration.zero,
     thinkingCueAfter: const Duration(minutes: 5),
@@ -490,6 +493,62 @@ void main() {
       await until(() => h.speaker.spoken.contains('Your helper can hear you again.'));
     });
     expect(h.state.rtc!.userMuted, isFalse);
+  });
+
+  testWidgets('"Where am I?" says street, area, facing direction and the honest GPS accuracy', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Where am I?');
+    expect(
+      h.speaker.spoken.last,
+      'You are near Rue Hamra, Ras Beirut, Beirut. You are facing north-east. '
+      'GPS accuracy about 8 meters, so not precise enough for a narrow sidewalk or indoor turns.',
+    );
+    expect(h.server.questions, isEmpty, reason: 'answered on the phone');
+    h.sensors.permission = false;
+    await speak(tester, h, 'Where am I?');
+    expect(h.speaker.spoken.last, 'Location is off. Say location on to turn it on.');
+  });
+
+  testWidgets('location sharing is opt-in by voice; position updates then reach the laptop', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    expect(h.state.locationSharing, isFalse);
+    await tester.runAsync(() => until(() => h.channel.ofType('capabilities').isNotEmpty, what: 'capabilities'));
+    expect(h.channel.ofType('capabilities').single['compass'], isTrue);
+    h.sensors.emit(LocationUpdate(h.sensors.fix!));
+    await tester.runAsync(pump);
+    expect(h.channel.ofType('location'), isEmpty, reason: 'not shared before opting in');
+    await speak(tester, h, 'Turn on location');
+    expect(h.state.locationSharing, isTrue);
+    expect(h.speaker.spoken.last, startsWith('Location sharing is on.'));
+    h.sensors.emit(LocationUpdate(h.sensors.fix!));
+    await tester.runAsync(pump);
+    expect(h.channel.ofType('location').last['lat'], 33.8938);
+  });
+
+  testWidgets('"Emergency" shares the position once and calls the helper', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Emergency');
+    final e = h.channel.ofType('emergency').single;
+    expect((e['lat'], e['lon']), (33.8938, 35.5018));
+    expect(h.channel.ofType('call_request'), hasLength(1));
+    expect(h.speaker.spoken, contains('I have alerted your helper and shared your position. Calling them now.'));
+  });
+
+  testWidgets('tilt hint, floor change and turning are spoken / sent', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await act(tester, () async {
+      h.sensors.emit(TiltHint('down'));
+      h.sensors.emit(FloorChange(1, byStairs: true));
+      h.sensors.emit(MotionState(walking: true, turning: true));
+      await pump();
+    });
+    expect(h.speaker.spoken, contains('The camera is pointing at the floor. Raise the phone a little.'));
+    expect(h.speaker.spoken, contains('You seem to have gone up about 1 floor, probably by stairs.'));
+    expect(h.channel.ofType('motion').last, {'type': 'motion', 'walking': true, 'turning': true});
   });
 
   testWidgets('a question that only contains a command word still goes to the AI', (tester) async {

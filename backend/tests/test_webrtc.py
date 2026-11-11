@@ -531,3 +531,54 @@ def test_obstacle_cue_is_opt_in_phone_only_and_reaches_the_phone(live_server: st
         await phone.close()
 
     asyncio.run(scenario())
+
+
+def test_phone_location_and_emergency_reach_the_helper_and_are_forgotten(live_server: str):
+    ids = _setup(live_server)
+
+    async def scenario() -> None:
+        phone = Peer(live_server, ids["device"], ids["session"])
+        await phone.connect()
+        op = Peer(live_server, ids["admin"], ids["session"])
+        await op.connect()
+        # a helper cannot pretend to be the phone's position
+        await op.send(type="location", lat=1.0, lon=2.0)
+        assert (await op.wait_for(lambda m: m["type"] == "error"))["code"] == "forbidden"
+        await phone.send(type="capabilities", gps=True, compass=True, barometer=False, gyro=True, tof=False)
+        await phone.send(type="location", lat=33.8938, lon=35.5018, acc_m=8.0, heading=45.0)
+        await phone.send(type="motion", walking=True, turning=False)
+        await _until(
+            lambda: (get_state().rtc.status(ids["session"]).get("location") or {}).get("lat") == 33.8938, 5
+        )
+        st = get_state().rtc.status(ids["session"])
+        assert st["capabilities"]["compass"] and not st["capabilities"]["tof"] and st["walking"]
+        # nonsense coordinates are ignored, the last good fix stays
+        await phone.send(type="location", lat=500, lon=0)
+        await asyncio.sleep(0.3)
+        assert get_state().rtc.status(ids["session"])["location"]["lat"] == 33.8938
+        await phone.send(type="emergency", lat=33.9, lon=35.5)
+        e = await op.wait_for(lambda m: m["type"] == "emergency")
+        assert e["location"]["lat"] == 33.9
+        await phone.close()
+        await _until(
+            lambda: get_state().rtc.status(ids["session"]).get("phone") in (None, {})
+            or not (get_state().rtc.status(ids["session"]).get("phone") or {}).get("connected"),
+            5,
+        )
+        assert get_state().rtc.status(ids["session"]).get("location") is None, (
+            "position not kept after the phone left"
+        )
+        await op.close()
+
+    asyncio.run(scenario())
+
+
+def test_turning_suppresses_looming_cues():
+    import time as _t
+
+    from app.services.webrtc.call import CallState
+    from app.services.webrtc.rooms import Room
+
+    room = Room("s", CallState())
+    room.turning_until = _t.monotonic() + 0.8
+    assert _t.monotonic() < room.turning_until

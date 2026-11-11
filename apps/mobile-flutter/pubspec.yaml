@@ -47,6 +47,9 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   http_parser: ^4.1.2
+  sensors_plus: ^7.1.1
+  geolocator: ^14.0.1
+  geocoding: ^5.0.1
 
 dev_dependencies:
   flutter_test:

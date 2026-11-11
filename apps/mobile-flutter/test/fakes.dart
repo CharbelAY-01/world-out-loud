@@ -7,6 +7,7 @@ import 'package:world_out_loud/src/app_state.dart';
 import 'package:world_out_loud/src/l10n.dart';
 import 'package:world_out_loud/src/rtc/rtc_controller.dart';
 import 'package:world_out_loud/src/speech.dart';
+import 'package:world_out_loud/src/sensing.dart';
 import 'package:world_out_loud/src/voice.dart';
 
 class FakeChannel implements SignalChannel {
@@ -233,4 +234,36 @@ Uint8List tonePcm(double seconds, {int amplitude = 8000, double hz = 220, int sa
     b.setInt16(i * 2, (amplitude * sin(2 * pi * hz * i / sampleRate)).round(), Endian.little);
   }
   return b.buffer.asUint8List();
+}
+
+/// Phone sensors double: the test pushes events and sets a position / place / heading.
+class FakeSensors implements Sensors {
+  final _c = StreamController<SenseEvent>.broadcast();
+  bool permission = true;
+  bool started = false;
+  GeoFix? fix = GeoFix(33.8938, 35.5018, 8, DateTime.now());
+  Place? place = Place(street: 'Rue Hamra', area: 'Ras Beirut', city: 'Beirut');
+  @override
+  double? heading = 45;
+  @override
+  int steps = 0;
+  @override
+  GeoFix? lastFix;
+  void emit(SenseEvent e) => _c.add(e);
+  @override
+  Stream<SenseEvent> get events => _c.stream;
+  @override
+  Future<Capabilities> capabilities() async => Capabilities(gps: true, compass: true, barometer: true, gyro: true);
+  @override
+  Future<void> start({required bool location}) async => started = true;
+  @override
+  Future<void> stop() async => started = false;
+  @override
+  Future<bool> enableLocation({bool request = true}) async => permission;
+  @override
+  void disableLocation() {}
+  @override
+  Future<GeoFix?> currentFix() async => permission ? fix : null;
+  @override
+  Future<Place?> placeOf(GeoFix fix, Lang lang) async => place;
 }

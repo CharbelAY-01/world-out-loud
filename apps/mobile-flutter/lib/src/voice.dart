@@ -92,17 +92,34 @@ class Vad {
 
   /// Feed little-endian 16-bit mono PCM; returns completed utterances (PCM bytes incl. pre-roll).
   List<Uint8List> feed(Uint8List bytes) {
+    // Fast path (battery): whole 20 ms frames are read straight from the incoming buffer; only the few samples
+    // left over at the end wait in _carry for the next chunk (was: every sample appended to / shifted out of a list)
     final out = <Uint8List>[];
-    final bd = ByteData.sublistView(bytes);
-    for (var i = 0; i + 1 < bytes.length; i += 2) {
-      _carry.add(bd.getInt16(i, Endian.little));
-    }
     final n = cfg.frameSamples;
-    while (_carry.length >= n) {
-      final f = Int16List.fromList(_carry.sublist(0, n));
-      _carry.removeRange(0, n);
+    final bd = ByteData.sublistView(bytes);
+    final total = bytes.length ~/ 2;
+    var i = 0;
+    if (_carry.isNotEmpty) {
+      while (_carry.length < n && i < total) {
+        _carry.add(bd.getInt16(i * 2, Endian.little));
+        i++;
+      }
+      if (_carry.length < n) return out;
+      final u = _frame(Int16List.fromList(_carry));
+      _carry.clear();
+      if (u != null) out.add(u);
+    }
+    while (total - i >= n) {
+      final f = Int16List(n);
+      for (var k = 0; k < n; k++) {
+        f[k] = bd.getInt16((i + k) * 2, Endian.little);
+      }
+      i += n;
       final u = _frame(f);
       if (u != null) out.add(u);
+    }
+    for (; i < total; i++) {
+      _carry.add(bd.getInt16(i * 2, Endian.little));
     }
     return out;
   }
@@ -269,6 +286,12 @@ enum VoiceCommand {
   stopTalking,
   guide,
   stopGuide,
+  whereAmI,
+  facing,
+  locationOn,
+  locationOff,
+  emergency,
+  steps,
 }
 
 const Map<String, String> _fold = {
@@ -370,6 +393,44 @@ VoiceCommand? parseCommand(String transcript) {
       'arrete(r)? l\'ecoute',
       'mets en pause',
     ],
+    VoiceCommand.emergency: [
+      'emergency',
+      'this is an emergency',
+      'help me (it s an )?emergency',
+      'sos',
+      'urgence',
+      'c est une urgence',
+      'au secours',
+    ],
+    VoiceCommand.whereAmI: [
+      'where am i( now)?',
+      'where are we',
+      'what street is this',
+      'what street am i on',
+      'ou (suis je|je suis|sommes nous|on est)( maintenant)?',
+      'je suis ou',
+      'quelle (est cette )?rue',
+      'dans quelle rue (suis je|je suis)',
+    ],
+    VoiceCommand.facing: [
+      'which (way|direction) am i facing',
+      'what direction am i facing',
+      'which way is north',
+      'quelle direction',
+      'dans quelle direction (je suis|suis je)',
+      'je regarde (vers )?ou',
+    ],
+    VoiceCommand.locationOn: [
+      '(turn on|switch on|enable|share) (my )?(location|gps|position)( sharing)?',
+      'location( sharing)? on',
+      '(active|activer|partage|partager) (la |ma )?(localisation|position)',
+    ],
+    VoiceCommand.locationOff: [
+      '(turn off|switch off|disable|stop sharing) (my )?(location|gps|position)( sharing)?',
+      'location( sharing)? off',
+      '(desactive|desactiver|arrete de partager) (la |ma )?(localisation|position)',
+    ],
+    VoiceCommand.steps: ['how many steps( did i (walk|take))?', 'combien de pas'],
     VoiceCommand.stopGuide: [
       '(stop|stop the) (checking|guiding|guidance)',
       'stop guiding me',

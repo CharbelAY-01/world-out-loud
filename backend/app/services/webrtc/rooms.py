@@ -89,6 +89,11 @@ class Room:
     proximity_busy: bool = False
     last_cue_t: float = -1e9
     last_cue_level: int = 0  # 1 careful, 2 stop
+    # phone sensors (all optional, in memory only; cleared when the phone leaves)
+    turning_until: float = 0.0
+    walking: bool = False
+    location: dict[str, Any] | None = None
+    capabilities: dict[str, Any] | None = None
 
     def participants(self) -> list[Participant]:
         return ([self.phone] if self.phone else []) + list(self.operators.values())
@@ -202,6 +207,8 @@ class RtcManager:
             room.phone = None
             room.obstacle_enabled = False  # the next connection opts in again explicitly
             room.obstacle.reset()
+            room.location = None  # privacy: no position is kept once the phone has gone
+            room.capabilities = None
             if room.call.phone_left():
                 await self._call_changed(room)
         elif p.role == "operator" and room.operators.pop(p.conn_id, None) is not None:
@@ -277,6 +284,10 @@ class RtcManager:
                 room.obstacle_lang = str(msg["lang"])
             room.obstacle.reset()
             await p.send({"type": "obstacle_cues", "enabled": room.obstacle_enabled})
+        elif kind in ("location", "motion", "capabilities", "emergency"):
+            if p.role != "phone":
+                raise SignalError("forbidden", "only the phone sends its sensors")
+            await self._phone_sensor(room, kind, msg)
         elif kind == "ping":
             await p.send({"type": "pong", "t": msg.get("t"), "server_ms": time.time() * 1000})
         else:
@@ -421,6 +432,8 @@ class RtcManager:
             room.obstacle_busy = False
         if cue is None or not room.obstacle_enabled or room.phone is not p:
             return
+        if time.monotonic() < room.turning_until:  # turning on the spot sweeps the picture: not an approach
+            return
         level = 2 if cue.ttc_s < 1.0 else 1  # under a second: "Stop!"
         await self._send_cue(
             room,
@@ -434,6 +447,47 @@ class RtcManager:
                 "avoid": looming_avoid(room.obstacle.last, cue.position),
             },
         )
+
+    async def _phone_sensor(self, room: Room, kind: str, msg: dict[str, Any]) -> None:
+        def num(k: str) -> float | None:
+            v = msg.get(k)
+            return float(v) if isinstance(v, int | float) and not isinstance(v, bool) else None
+
+        if kind == "motion":
+            room.walking = bool(msg.get("walking"))
+            if msg.get("turning"):
+                room.turning_until = time.monotonic() + 0.8
+            return
+        if kind == "capabilities":
+            room.capabilities = {k: bool(msg.get(k)) for k in ("gps", "compass", "barometer", "gyro", "tof")}
+            return
+        lat, lon = num("lat"), num("lon")
+        valid = lat is not None and lon is not None and -90 <= lat <= 90 and -180 <= lon <= 180
+        fix = (
+            {
+                "lat": round(lat, 6),  # type: ignore[arg-type]
+                "lon": round(lon, 6),  # type: ignore[arg-type]
+                "acc_m": num("acc_m"),
+                "heading": num("heading"),
+                "time": datetime.now(UTC).isoformat(),
+            }
+            if valid
+            else None
+        )
+        if kind == "location":
+            room.location = None if msg.get("cleared") else (fix or room.location)
+            self.publish("location", session_id=room.session_id, audience="admin", location=room.location)
+            for op in list(room.operators.values()):
+                with contextlib.suppress(Exception):
+                    await op.send({"type": "location", "location": room.location})
+            return
+        # emergency: always shown to the helper (with the position if the phone had one)
+        room.location = fix or room.location
+        self.publish("emergency", session_id=room.session_id, audience="admin", location=room.location)
+        logger.warning("EMERGENCY from session %s", room.session_id)
+        for op in list(room.operators.values()):
+            with contextlib.suppress(Exception):
+                await op.send({"type": "emergency", "location": room.location})
 
     async def _check_proximity(self, room: Room, p: Participant, bgr: np.ndarray, t: float) -> None:
         """About once a second: the object detector on the live frame -> a NAMED obstacle with a distance."""
@@ -599,6 +653,9 @@ class RtcManager:
             "call": room.call.snapshot(),
             "video_frames_in": room.video_frames_in,
             "frames_sampled": room.frames_sampled,
+            "location": room.location,
+            "capabilities": room.capabilities,
+            "walking": room.walking,
             "obstacle": {
                 "enabled": room.obstacle_enabled,
                 "samples": room.obstacle.samples,

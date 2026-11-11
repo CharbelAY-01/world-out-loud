@@ -1037,6 +1037,26 @@ class SettingsScreen extends StatelessWidget {
           subtitle: Text(s.t('settings.obstacleHint')),
         ),
         SwitchListTile(
+          value: s.locationSharing,
+          onChanged: (v) async {
+            final ok = await s.setLocationSharing(v);
+            if (!ok && v) s.announce(s.t('sense.locationUnavailable'), critical: true);
+          },
+          title: Text(s.t('settings.location'), style: tt.titleMedium),
+          subtitle: Text(s.t('settings.locationHint')),
+        ),
+        if (s.capabilities != null)
+          Text(
+            s.t('settings.sensors', {
+              'gps': s.capabilities!.gps ? s.t('common.on') : s.t('common.off'),
+              'compass': s.capabilities!.compass ? s.t('common.yes') : s.t('common.no'),
+              'baro': s.capabilities!.barometer ? s.t('common.yes') : s.t('common.no'),
+              'gyro': s.capabilities!.gyro ? s.t('common.yes') : s.t('common.no'),
+              'tof': s.capabilities!.tof ? s.t('settings.tofFound') : s.t('common.no'),
+            }),
+            style: tt.bodyMedium,
+          ),
+        SwitchListTile(
           value: s.speakAnswers,
           onChanged: s.setSpeakAnswers,
           title: Text(s.t('settings.speakAnswers'), style: tt.titleMedium),

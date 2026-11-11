@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'l10n.dart';
 import 'net/api.dart';
 import 'rtc/rtc_controller.dart';
+import 'sensing.dart';
 import 'speech.dart';
 import 'voice.dart';
 
@@ -46,6 +47,7 @@ class AppState extends ChangeNotifier {
     required this.rtcFactory,
     required this.speaker,
     required this.mic,
+    this.sensors,
     this.keepAwake,
     this.haptic,
     this.vadConfig = const VadConfig(),
@@ -62,6 +64,9 @@ class AppState extends ChangeNotifier {
   final RtcFactory rtcFactory;
   final Speaker speaker;
   final MicStream mic;
+
+  /// Optional phone sensors (GPS, compass, motion, barometer); null in tests that do not need them.
+  final Sensors? sensors;
   final Future<void> Function(bool on)? keepAwake;
   final Future<void> Function(Haptic kind)? haptic;
   final VadConfig vadConfig;
@@ -74,6 +79,7 @@ class AppState extends ChangeNotifier {
   bool consented = false;
   bool obstacleChosen = false;
   bool obstacleCues = false; // opt-in, OFF until the user turns it on
+  bool locationSharing = false; // opt-in: GPS shared with the helper (emergency follow-up)
   String server = defaultServer;
   String? token;
   String? sessionId;
@@ -137,6 +143,7 @@ class AppState extends ChangeNotifier {
     consented = await store.read('consented2') == '1'; // consent text changed (hands-free mic): ask again
     obstacleChosen = await store.read('obstacleChosen') == '1';
     obstacleCues = await store.read('obstacleCues') == '1';
+    locationSharing = await store.read('locationSharing') == '1';
     server = (await store.read('server')) ?? defaultServer;
     token = await store.read('token');
     lastSessionId = await store.read('lastSessionId');
@@ -275,6 +282,7 @@ class AppState extends ChangeNotifier {
       _rtcSub = c.events.listen(_onRtcEvent);
       _userPaused = false;
       await keepAwake?.call(true);
+      await _startSensors();
       await c.start();
     } on ApiException catch (e) {
       announce(switch (e.kind) {
@@ -295,6 +303,9 @@ class AppState extends ChangeNotifier {
     final sid = sessionId;
     _utteranceSeq++;
     _stopGuiding();
+    await _senseSub?.cancel();
+    _senseSub = null;
+    await sensors?.stop();
     await _stopListening();
     await speaker.stop();
     await _teardownRtc(c);
@@ -326,6 +337,12 @@ class AppState extends ChangeNotifier {
   void _onRtcEvent(RtcEvent e) {
     switch (e) {
       case Connected(:final first):
+        // (re)connected: the laptop forgets per-connection state - tell it again what this phone has / where it is
+        if (capabilities != null) rtc?.sendInfo({'type': 'capabilities', ...capabilities!.toJson()});
+        final fix = sensors?.lastFix;
+        if (locationSharing && fix != null) {
+          rtc?.sendInfo({'type': 'location', ...fix.toJson(), 'heading': sensors?.heading});
+        }
         if (first) {
           announce(t('voice.ready'), critical: true);
           unawaited(_startListening());
@@ -350,6 +367,7 @@ class AppState extends ChangeNotifier {
         if (error == RtcError.auth) unawaited(_forgetToken());
         unawaited(_stopListening().then((_) => _setVoice(VoicePhase.off)));
         unawaited(keepAwake?.call(false));
+        unawaited(sensors?.stop()); // battery: no sensors while assistance is down
       case CallChanged(:final prev, :final next):
         _announceCall(prev, next);
         if (next.phase == CallPhase.active) {
@@ -717,7 +735,111 @@ class AppState extends ChangeNotifier {
         } else {
           await _say(t('guide.notGuiding'));
         }
+      case VoiceCommand.whereAmI:
+        _busy = false;
+        await _say(await whereAmI());
+      case VoiceCommand.facing:
+        _busy = false;
+        final h = sensors?.heading;
+        await _say(h == null ? t('sense.noCompass') : t('sense.facing', {'dir': CompassMath.cardinal(lang, h)}));
+      case VoiceCommand.locationOn:
+        _busy = false;
+        await _say(await setLocationSharing(true) ? t('sense.locationOn') : t('sense.locationUnavailable'));
+      case VoiceCommand.locationOff:
+        _busy = false;
+        await setLocationSharing(false);
+        await _say(t('sense.locationOff'));
+      case VoiceCommand.emergency:
+        _busy = false;
+        await emergency();
+      case VoiceCommand.steps:
+        _busy = false;
+        await _say(t('sense.steps', {'n': sensors?.steps ?? 0}));
     }
+  }
+
+  // ------------------------------------------------------------------------ phone sensors
+
+  StreamSubscription<SenseEvent>? _senseSub;
+  Capabilities? capabilities;
+  DateTime _lastTiltHint = DateTime.fromMillisecondsSinceEpoch(0);
+
+  Future<void> _startSensors() async {
+    final s = sensors;
+    if (s == null) return;
+    try {
+      capabilities = await s.capabilities();
+      rtc?.sendInfo({'type': 'capabilities', ...capabilities!.toJson()});
+      await _senseSub?.cancel();
+      _senseSub = s.events.listen(_onSense);
+      await s.start(location: locationSharing);
+    } catch (_) {
+      // a sensor problem never stops assistance
+    }
+  }
+
+  void _onSense(SenseEvent e) {
+    switch (e) {
+      case MotionState(:final walking, :final turning):
+        rtc?.sendInfo({'type': 'motion', 'walking': walking, 'turning': turning});
+      case LocationUpdate(:final fix):
+        if (locationSharing) {
+          rtc?.sendInfo({'type': 'location', ...fix.toJson(), 'heading': sensors?.heading});
+        }
+      case TiltHint(:final kind):
+        final now = _clock();
+        if (now.difference(_lastTiltHint) < const Duration(seconds: 20) || _speaking || _busy || inCall) return;
+        _lastTiltHint = now;
+        announce(t(kind == 'down' ? 'sense.tiltDown' : 'sense.tiltUp'));
+      case FloorChange(:final floors, :final byStairs):
+        final n = floors.abs();
+        final key = floors > 0 ? 'sense.floorUp' : 'sense.floorDown';
+        announce(t(key, {'n': n, 'how': t(byStairs ? 'sense.byStairs' : 'sense.byLift')}));
+    }
+  }
+
+  Future<bool> setLocationSharing(bool on) async {
+    final s = sensors;
+    if (on) {
+      if (s == null || !await s.enableLocation()) return false;
+    } else {
+      s?.disableLocation();
+      rtc?.sendInfo({'type': 'location', 'cleared': true});
+    }
+    locationSharing = on;
+    await store.write('locationSharing', on ? '1' : '0');
+    notifyListeners();
+    return true;
+  }
+
+  /// "Where am I?": street, area, city from the phone's geocoder, the facing direction, and an honest accuracy.
+  Future<String> whereAmI() async {
+    final s = sensors;
+    if (s == null) return t('sense.locationUnavailable');
+    final fix = await s.currentFix();
+    if (fix == null) return t(locationSharing ? 'sense.noFix' : 'sense.locationAsk');
+    final place = await s.placeOf(fix, lang);
+    final parts = <String>[];
+    if (place != null && (place.street ?? place.area ?? place.city) != null) {
+      final where = [place.street, place.area, place.city].whereType<String>().toSet().join(', ');
+      parts.add(t('sense.youAreOn', {'where': where}));
+    } else {
+      parts.add(t('sense.noAddress'));
+    }
+    final h = s.heading;
+    if (h != null) parts.add(t('sense.facing', {'dir': CompassMath.cardinal(lang, h)}));
+    final acc = fix.accuracyM.round();
+    parts.add(t(acc > 25 ? 'sense.accuracyPoor' : 'sense.accuracy', {'m': acc}));
+    if (locationSharing) rtc?.sendInfo({'type': 'location', ...fix.toJson(), 'heading': h});
+    return parts.join(' ');
+  }
+
+  /// "Emergency": share the position once (even if sharing is off - the user asked for help) and call the helper.
+  Future<void> emergency() async {
+    final fix = await sensors?.currentFix();
+    rtc?.sendInfo({'type': 'emergency', if (fix != null) ...fix.toJson(), 'heading': sensors?.heading});
+    announce(t(fix != null ? 'sense.emergencySent' : 'sense.emergencyNoFix'), critical: true);
+    requestCall();
   }
 
   /// The one big button: stop talking -> cancel a question in progress -> pause -> resume.

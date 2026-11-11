@@ -350,6 +350,9 @@ class RtcController extends ChangeNotifier {
     }
   }
 
+  /// Location / motion / capabilities / emergency messages to the laptop (false if not connected).
+  bool sendInfo(Map<String, dynamic> m) => _sendJson(m);
+
   bool _sendJson(Map<String, dynamic> m) {
     final ch = _ch;
     if (ch == null || !_signalingOpen) return false;
