@@ -93,6 +93,18 @@ export interface RtcSnapshot {
   stats: RtcStats | null;
   /** Reason the session can no longer be watched (ended/erased), if any. */
   endedReason: string | null;
+  /** Phone GPS position, only if the user turned location sharing on (or raised an emergency). */
+  location: PhoneLocation | null;
+  /** Date.now() of the user's last spoken "emergency", if any (cleared by the helper). */
+  emergencyAt: number | null;
+}
+
+export interface PhoneLocation {
+  lat: number;
+  lon: number;
+  acc_m: number | null;
+  heading: number | null;
+  time: string;
 }
 
 export interface RtcDeps {
@@ -243,10 +255,17 @@ export class OperatorRtc {
       audioStream: null,
       stats: null,
       endedReason: null,
+      location: null,
+      emergencyAt: null,
     };
   }
 
   // ------------------------------------------------------------------ store
+  /** The helper has seen the emergency alert. */
+  clearEmergency(): void {
+    this.set({ emergencyAt: null });
+  }
+
   subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
@@ -463,6 +482,15 @@ export class OperatorRtc {
       }
       case "presence":
         this.set({ phone: (msg.phone as PhonePresence) ?? null, operators: Number(msg.operators ?? 0) });
+        break;
+      case "location":
+        this.set({ location: (msg.location as PhoneLocation | null) ?? null });
+        break;
+      case "emergency":
+        this.set({
+          emergencyAt: Date.now(),
+          location: (msg.location as PhoneLocation | null) ?? this.snap.location,
+        });
         break;
       case "call_state":
         this.onCallState(msg as unknown as CallSnapshot);

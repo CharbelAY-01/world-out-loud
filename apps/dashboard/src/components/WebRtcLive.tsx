@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fmtNum } from "../lib/format";
-import { endReasonText, type OperatorRtc, type RtcConn, type RtcSnapshot } from "../lib/rtc";
+import { endReasonText, type OperatorRtc, type PhoneLocation, type RtcConn, type RtcSnapshot } from "../lib/rtc";
 import type { StreamStatusRtc } from "../lib/useRtc";
 import { Btn, KeyValues } from "./ui";
 
@@ -448,6 +448,24 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
       {/* eslint-disable-next-line jsx-a11y/media-has-caption -- live two-way human call: no caption track can exist; call state is shown as text */}
       <audio ref={audioRef} data-testid="rtc-audio" autoPlay aria-label="Voice of the phone user" />
 
+      {snap.emergencyAt !== null && (
+        <div role="alert" className="rounded-xl border-2 border-danger bg-danger/10 p-4" data-testid="emergency-alert">
+          <p className="text-lg font-bold">Emergency: the user asked for help</p>
+          <p className="text-sm">
+            {new Date(snap.emergencyAt).toLocaleTimeString()} — the phone is calling you.
+            {snap.location ? " Position below." : " The phone could not get a GPS position."}
+          </p>
+          <button
+            type="button"
+            className="mt-2 min-h-11 rounded-lg border px-3 font-medium"
+            onClick={() => client.clearEmergency()}
+          >
+            I have seen it
+          </button>
+        </div>
+      )}
+      {snap.location && <LocationCard loc={snap.location} />}
+
       <ul className="space-y-1.5" aria-label="Phone status">
         <Row icon={phoneConnected ? <Phone className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}>
           {phoneConnected ? "Phone connected" : "Phone not connected"}
@@ -677,3 +695,27 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
     </div>
   );
 }
+
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+/** Shared only when the phone user turned location sharing on (or said "emergency"). */
+function LocationCard({ loc }: { loc: PhoneLocation }) {
+  const map = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=18/${loc.lat}/${loc.lon}`;
+  const dir = loc.heading === null ? null : COMPASS[Math.round(loc.heading / 45) % 8];
+  return (
+    <section aria-label="Phone location" className="rounded-xl border p-3 text-sm" data-testid="location-card">
+      <p className="font-medium">
+        Phone location: {loc.lat.toFixed(5)}, {loc.lon.toFixed(5)}
+        {loc.acc_m !== null ? ` (± ${Math.round(loc.acc_m)} m)` : ""}
+        {dir ? ` · facing ${dir}` : ""}
+      </p>
+      <p className="text-muted">
+        Updated {new Date(loc.time).toLocaleTimeString()} · GPS is street-level, not sidewalk or indoor precise ·{" "}
+        <a href={map} target="_blank" rel="noreferrer" className="underline">
+          Open in OpenStreetMap
+        </a>
+      </p>
+    </section>
+  );
+}
+

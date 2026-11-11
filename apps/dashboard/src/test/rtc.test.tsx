@@ -268,6 +268,22 @@ describe("OperatorRtc negotiation", () => {
 });
 
 describe("OperatorRtc human call", () => {
+  it("shows the phone's shared location and raises an emergency alert the helper can clear", async () => {
+    const c = client();
+    const { ws } = await connected(c);
+    expect(c.getSnapshot().location).toBeNull();
+    const loc = { lat: 33.8938, lon: 35.5018, acc_m: 8, heading: 45, time: "2026-11-11T10:00:00+00:00" };
+    await ws.recv({ type: "location", location: loc });
+    expect(c.getSnapshot().location).toEqual(loc);
+    await ws.recv({ type: "emergency", location: { ...loc, lat: 33.9 } });
+    expect(c.getSnapshot().emergencyAt).not.toBeNull();
+    expect(c.getSnapshot().location?.lat).toBe(33.9);
+    c.clearEmergency();
+    expect(c.getSnapshot().emergencyAt).toBeNull();
+    await ws.recv({ type: "location", location: null });
+    expect(c.getSnapshot().location).toBeNull();
+  });
+
   it("refuses to call when the phone is not connected and never touches the microphone", async () => {
     const c = client();
     const { ws } = await connected(c, {
