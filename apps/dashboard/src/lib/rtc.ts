@@ -453,6 +453,8 @@ export class OperatorRtc {
           },
           callReceivedAt: Date.now(),
           phone: (msg.phone as PhonePresence) ?? null,
+          // the position the phone already shares, so a helper who opens the page late sees it at once
+          location: (msg.location as PhoneLocation | null) ?? null,
           error: null,
         });
         await this.negotiate();

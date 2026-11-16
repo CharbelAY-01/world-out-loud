@@ -1,0 +1,42 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+// jsdom has no SVGSVGElement.createSVGRect, which Leaflet checks (at import) to decide it can draw SVG.
+vi.hoisted(() => {
+  const proto = window.SVGSVGElement.prototype as unknown as { createSVGRect?: () => object };
+  proto.createSVGRect ??= () => ({ x: 0, y: 0, width: 0, height: 0 });
+});
+import { PhoneMap } from "../components/PhoneMap";
+import type { PhoneLocation } from "../lib/rtc";
+
+const at = (lat: number, lon: number, heading: number | null = 90): PhoneLocation => ({
+  lat,
+  lon,
+  acc_m: 12,
+  heading,
+  time: new Date().toISOString(),
+});
+
+describe("PhoneMap", () => {
+  it("draws the shared position on an OpenStreetMap map and keeps following it", () => {
+    const { rerender, container } = render(<PhoneMap loc={at(33.8617, 35.5228)} />);
+    const region = screen.getByRole("region", { name: /map of the phone user's shared position/i });
+    expect(region.classList.contains("leaflet-container")).toBe(true);
+    expect(container.querySelector(".leaflet-control-attribution")?.textContent).toMatch(/OpenStreetMap/);
+    // dot, accuracy circle, facing line (trail starts with one point) are drawn as vector paths
+    expect(container.querySelectorAll("path.leaflet-interactive").length).toBeGreaterThanOrEqual(3);
+    rerender(<PhoneMap loc={at(33.8619, 35.523, null)} />);
+    expect(screen.queryByRole("button", { name: /re-centre/i })).toBeNull();
+  });
+
+  it("stops following when the helper pans (arrow keys), and offers to re-centre", () => {
+    // (no position update first: Leaflet ignores arrow keys while its own pan animation runs)
+    const { container } = render(<PhoneMap loc={at(33.8617, 35.5228)} />);
+    expect(screen.queryByRole("button", { name: /re-centre/i })).toBeNull();
+    const box = container.querySelector(".leaflet-container") as HTMLElement;
+    fireEvent.focus(box);
+    fireEvent.keyDown(document, { key: "ArrowRight", keyCode: 39 }); // Leaflet listens on document once focused
+    fireEvent.click(screen.getByRole("button", { name: /re-centre on the user/i }));
+    expect(screen.queryByRole("button", { name: /re-centre/i })).toBeNull();
+  });
+});

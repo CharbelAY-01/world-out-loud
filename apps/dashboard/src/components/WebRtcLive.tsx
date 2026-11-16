@@ -21,8 +21,15 @@ import {
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { fmtNum } from "../lib/format";
-import { endReasonText, type OperatorRtc, type PhoneLocation, type RtcConn, type RtcSnapshot } from "../lib/rtc";
+import {
+  endReasonText,
+  type OperatorRtc,
+  type PhoneLocation,
+  type RtcConn,
+  type RtcSnapshot,
+} from "../lib/rtc";
 import type { StreamStatusRtc } from "../lib/useRtc";
+import { PhoneMap } from "./PhoneMap";
 import { Btn, KeyValues } from "./ui";
 
 const NA = "not available";
@@ -449,7 +456,11 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
       <audio ref={audioRef} data-testid="rtc-audio" autoPlay aria-label="Voice of the phone user" />
 
       {snap.emergencyAt !== null && (
-        <div role="alert" className="rounded-xl border-2 border-danger bg-danger/10 p-4" data-testid="emergency-alert">
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-danger bg-danger/10 p-4"
+          data-testid="emergency-alert"
+        >
           <p className="text-lg font-bold">Emergency: the user asked for help</p>
           <p className="text-sm">
             {new Date(snap.emergencyAt).toLocaleTimeString()} — the phone is calling you.
@@ -702,20 +713,33 @@ const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 function LocationCard({ loc }: { loc: PhoneLocation }) {
   const map = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=18/${loc.lat}/${loc.lon}`;
   const dir = loc.heading === null ? null : COMPASS[Math.round(loc.heading / 45) % 8];
+  const ageS = Math.max(0, (Date.now() - new Date(loc.time).getTime()) / 1000);
   return (
-    <section aria-label="Phone location" className="rounded-xl border p-3 text-sm" data-testid="location-card">
+    <section
+      aria-label="Phone location"
+      className="rounded-xl border p-3 text-sm"
+      data-testid="location-card"
+    >
       <p className="font-medium">
         Phone location: {loc.lat.toFixed(5)}, {loc.lon.toFixed(5)}
         {loc.acc_m !== null ? ` (± ${Math.round(loc.acc_m)} m)` : ""}
         {dir ? ` · facing ${dir}` : ""}
       </p>
       <p className="text-muted">
-        Updated {new Date(loc.time).toLocaleTimeString()} · GPS is street-level, not sidewalk or indoor precise ·{" "}
+        Updated {new Date(loc.time).toLocaleTimeString()} · GPS is street-level, not sidewalk or indoor
+        precise ·{" "}
         <a href={map} target="_blank" rel="noreferrer" className="underline">
           Open in OpenStreetMap
         </a>
       </p>
+      {ageS > 120 && (
+        <p className="font-medium text-danger">
+          Last update {Math.round(ageS / 60)} min ago: the position may be out of date.
+        </p>
+      )}
+      <div className="mt-2">
+        <PhoneMap loc={loc} />
+      </div>
     </section>
   );
 }
-

@@ -284,6 +284,25 @@ describe("OperatorRtc human call", () => {
     expect(c.getSnapshot().location).toBeNull();
   });
 
+  it("a helper who opens the page late gets the already-shared position from the first message", async () => {
+    const c = client();
+    c.start();
+    const ws = MockWS.all.at(-1)!;
+    ws.open();
+    const loc = { lat: 33.8617, lon: 35.5228, acc_m: 70, heading: null, time: "2026-11-16T10:00:00+00:00" };
+    await ws.recv({
+      type: "ready",
+      role: "operator",
+      conn_id: "op1",
+      ice_servers: [],
+      call: IDLE,
+      phone: PHONE_LIVE,
+      location: loc,
+    });
+    expect(c.getSnapshot().location).toEqual(loc);
+    c.stop();
+  });
+
   it("refuses to call when the phone is not connected and never touches the microphone", async () => {
     const c = client();
     const { ws } = await connected(c, {
