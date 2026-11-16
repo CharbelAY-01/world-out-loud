@@ -24,7 +24,7 @@ from app.database.base import db_session
 from app.models.orm import Detection, Frame, OcrSpan, ProactiveNotice, ProcessingJob, StreamSession
 from app.services.frame_selection.selector import FrameSelector, SelectionConfig
 from app.services.image_processing.enhance import enhance
-from app.services.image_processing.privacy import blur_regions, face_boxes
+from app.services.image_processing.privacy import blur_regions, face_boxes, head_boxes_for_people
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.hybrid import frame_document
 from app.services.safety.proactive import ProactiveEngine
@@ -385,7 +385,12 @@ class FrameProcessor:
             prov["detection_postprocess"] = relabelled
 
         # privacy redaction of stored media (analysis above used the in-memory frame only)
-        boxes = face_boxes(task.image) if self.s.blur_faces_in_stored_frames else []
+        boxes: list[tuple[int, int, int, int]] = []
+        if self.s.blur_faces_in_stored_frames:
+            boxes = face_boxes(task.image)
+            ih, iw = task.image.shape[:2]
+            people = [d.bbox for d in det_results if d.label == "person"]
+            boxes += head_boxes_for_people(people, boxes, iw, ih)  # faces the face detector missed
         frame.faces_blurred = len(boxes)
         stored_orig = blur_regions(task.image, boxes)
         stored_enh = blur_regions(enh.image, boxes) if enh.changed else None
