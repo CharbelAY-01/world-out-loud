@@ -30,6 +30,7 @@ from aiortc import RTCConfiguration, RTCIceServer, RTCPeerConnection, RTCSession
 from aiortc.mediastreams import MediaStreamError
 from aiortc.sdp import candidate_from_sdp
 
+from app.services.image_processing.privacy import LiveFaceRedactor
 from app.services.safety.obstacle import ObstacleDetector, looming_avoid
 from app.services.webrtc.call import CallError, CallState, Role
 from app.services.webrtc.call_voice import CallUtteranceCutter, parse_call_command
@@ -107,6 +108,7 @@ class RtcManager:
         analysis_fps: float,
         max_viewers: int,
         viewer_fps: float,
+        blur_faces: bool = True,
         ring_timeout_s: float,
         operator_name: str,
         on_frame: Callable[[str, np.ndarray, datetime], None],
@@ -123,6 +125,7 @@ class RtcManager:
         self.analysis_interval = 1.0 / max(0.1, analysis_fps)
         self.max_viewers = max_viewers
         self.viewer_fps = viewer_fps
+        self.blur_faces = blur_faces  # faces in the helper's live view are blurred (privacy default)
         self.ring_timeout_s = ring_timeout_s
         self.operator_name = operator_name
         self.on_frame = on_frame
@@ -182,7 +185,7 @@ class RtcManager:
         else:
             if len(room.operators) >= self.max_viewers:
                 raise SignalError("too_many_viewers", "too many dashboard viewers for this session")
-            p.out_video = ForwardedVideoTrack(max_fps=self.viewer_fps)
+            p.out_video = self._viewer_track()
             room.operators[p.conn_id] = p
         await p.send(
             {
@@ -200,6 +203,10 @@ class RtcManager:
         )
         await self._broadcast_presence(room)
         return p
+
+    def _viewer_track(self) -> ForwardedVideoTrack:
+        redact = LiveFaceRedactor().apply if self.blur_faces else None
+        return ForwardedVideoTrack(max_fps=self.viewer_fps, redact=redact)
 
     async def leave(self, p: Participant) -> None:
         room = self.rooms.get(p.session_id)
@@ -310,7 +317,7 @@ class RtcManager:
             # fresh outgoing tracks: a closed peer connection may have stopped the previous ones
             p.out_audio = ForwardedAudioTrack(label=f"to-{p.role}")
             if p.role == "operator":
-                p.out_video = ForwardedVideoTrack(max_fps=self.viewer_fps)
+                p.out_video = self._viewer_track()
             config = RTCConfiguration(iceServers=[RTCIceServer(urls=u) for u in self.ice_servers])
             pc = RTCPeerConnection(configuration=config)
             p.pc = pc

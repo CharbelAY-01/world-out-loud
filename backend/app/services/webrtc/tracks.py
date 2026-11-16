@@ -15,6 +15,7 @@ import asyncio
 import fractions
 import time
 from collections import deque
+from collections.abc import Callable
 
 import av
 import numpy as np
@@ -79,8 +80,11 @@ class ForwardedAudioTrack(MediaStreamTrack):
 class ForwardedVideoTrack(MediaStreamTrack):
     kind = "video"
 
-    def __init__(self, max_fps: float = 15.0) -> None:
+    def __init__(
+        self, max_fps: float = 15.0, redact: Callable[[np.ndarray], np.ndarray] | None = None
+    ) -> None:
         super().__init__()
+        self._redact = redact  # privacy: blurs faces before the helper sees the frame
         self._queue: asyncio.Queue[av.VideoFrame] = asyncio.Queue(maxsize=2)
         self._interval = 1.0 / max_fps
         self._start = time.monotonic()
@@ -115,7 +119,12 @@ class ForwardedVideoTrack(MediaStreamTrack):
             await asyncio.sleep(wait)
         try:
             src = await asyncio.wait_for(self._queue.get(), timeout=1.0)
-            frame = av.VideoFrame.from_ndarray(src.to_ndarray(format="yuv420p"), format="yuv420p")
+            if self._redact is not None:
+                # off the event loop: face search costs a few ms per frame
+                bgr = await asyncio.to_thread(self._redact, src.to_ndarray(format="bgr24"))
+                frame = av.VideoFrame.from_ndarray(bgr, format="bgr24")
+            else:
+                frame = av.VideoFrame.from_ndarray(src.to_ndarray(format="yuv420p"), format="yuv420p")
             self.forwarded_frames += 1
         except TimeoutError:
             frame = self._make_placeholder()
