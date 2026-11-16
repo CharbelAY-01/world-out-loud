@@ -29,6 +29,7 @@ import {
   type RtcSnapshot,
 } from "../lib/rtc";
 import type { StreamStatusRtc } from "../lib/useRtc";
+import { GoogleMapEmbed, type GoogleMapType } from "./GoogleMapEmbed";
 import { PhoneMap } from "./PhoneMap";
 import { Btn, KeyValues } from "./ui";
 
@@ -710,12 +711,39 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 /** Shared only when the phone user turned location sharing on (or said "emergency"). */
+type MapView = GoogleMapType | "osm";
+const MAP_VIEW_KEY = "wol.mapView";
+const MAP_VIEWS: [MapView, string][] = [
+  ["road", "Google Maps"],
+  ["satellite", "Google satellite"],
+  ["osm", "OpenStreetMap (path & direction)"],
+];
+
+function readMapView(): MapView {
+  try {
+    const v = localStorage.getItem(MAP_VIEW_KEY);
+    if (v === "road" || v === "satellite" || v === "osm") return v;
+  } catch {
+    // storage unavailable: default view
+  }
+  return "road";
+}
+
 export function LocationCard({ loc }: { loc: PhoneLocation }) {
   const map = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=18/${loc.lat}/${loc.lon}`;
   // Google's documented Maps URL: no API key, no billing account; opens Google Maps (app or web) at the pin
   const google = `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lon}`;
   const dir = loc.heading === null ? null : COMPASS[Math.round(loc.heading / 45) % 8];
   const ageS = Math.max(0, (Date.now() - new Date(loc.time).getTime()) / 1000);
+  const [view, setView] = useState<MapView>(readMapView);
+  const choose = (v: MapView) => {
+    setView(v);
+    try {
+      localStorage.setItem(MAP_VIEW_KEY, v);
+    } catch {
+      // private window / blocked storage: the choice just isn't remembered
+    }
+  };
   return (
     <section
       aria-label="Phone location"
@@ -739,9 +767,28 @@ export function LocationCard({ loc }: { loc: PhoneLocation }) {
           Last update {Math.round(ageS / 60)} min ago: the position may be out of date.
         </p>
       )}
-      <div className="mt-2">
-        <PhoneMap loc={loc} />
+      <div className="mt-2 flex flex-wrap gap-1" role="group" aria-label="Map view">
+        {MAP_VIEWS.map(([v, label]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => choose(v)}
+            className={`min-h-11 rounded-lg border px-3 font-medium ${view === v ? "bg-surface-2" : ""}`}
+          >
+            {label}
+          </button>
+        ))}
       </div>
+      <div className="mt-2">
+        {view === "osm" ? <PhoneMap loc={loc} /> : <GoogleMapEmbed loc={loc} type={view} />}
+      </div>
+      {view !== "osm" && (
+        <p className="mt-1 text-xs text-muted">
+          Google's pin is the shared position; it moves every ~8 m. Path and facing direction: OpenStreetMap
+          view.
+        </p>
+      )}
       <a
         href={google}
         target="_blank"

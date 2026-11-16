@@ -7,6 +7,7 @@ vi.hoisted(() => {
   proto.createSVGRect ??= () => ({ x: 0, y: 0, width: 0, height: 0 });
 });
 import { PhoneMap } from "../components/PhoneMap";
+import { GoogleMapEmbed, metresBetween } from "../components/GoogleMapEmbed";
 import { LocationCard } from "../components/WebRtcLive";
 import type { PhoneLocation } from "../lib/rtc";
 
@@ -48,4 +49,32 @@ describe("PhoneMap", () => {
     );
     expect(screen.getByRole("link", { name: "Open in OpenStreetMap" }).getAttribute("href")).toContain("mlat=33.86171");
   });
+
+  it("Google Maps is the default view (keyless embed); the helper can switch to satellite or OpenStreetMap", () => {
+    try {
+      localStorage.removeItem("wol.mapView");
+    } catch {
+      /* ignore */
+    }
+    render(<LocationCard loc={at(33.86171, 35.52281)} />);
+    const frame = screen.getByTitle(/google maps: the phone user's shared position/i);
+    expect(frame.getAttribute("src")).toBe("https://maps.google.com/maps?q=33.86171,35.52281&z=18&t=m&output=embed");
+    expect(screen.getByRole("button", { name: "Google Maps" }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Google satellite" }));
+    expect(screen.getByTitle(/google maps/i).getAttribute("src")).toContain("&t=k&");
+    fireEvent.click(screen.getByRole("button", { name: /openstreetmap \(path & direction\)/i }));
+    expect(screen.queryByTitle(/google maps/i)).toBeNull();
+    expect(screen.getByTestId("phone-map")).toBeTruthy();
+  });
+
+  it("the Google map moves on real movement only (no reload for GPS jitter)", () => {
+    expect(Math.round(metresBetween({ lat: 33.8617, lon: 35.5228 }, { lat: 33.8618, lon: 35.5228 }))).toBe(11);
+    const { rerender } = render(<GoogleMapEmbed loc={at(33.8617, 35.5228)} type="road" />);
+    const src = () => screen.getByTestId("google-map").getAttribute("src");
+    rerender(<GoogleMapEmbed loc={at(33.86172, 35.52281)} type="road" />); // ~2 m
+    expect(src()).toContain("q=33.8617,35.5228&");
+    rerender(<GoogleMapEmbed loc={at(33.8619, 35.5228)} type="road" />); // ~22 m
+    expect(src()).toContain("q=33.8619,35.5228&");
+  });
 });
+
