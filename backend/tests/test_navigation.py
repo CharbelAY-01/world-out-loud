@@ -138,12 +138,12 @@ def test_closed_door_ahead_beats_the_vlm_calling_it_blocked() -> None:
     lay = build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)
     facts = parse_vlm_nav("Ahead: a door\nLeft: nothing\nRight: nothing\nWay: blocked\nDoor: closed")
     a = compose("en", lay, facts=facts)
-    assert a.endswith("The door ahead looks closed. To go through, move slowly and reach forward to find it.")
+    assert a.endswith("The door looks closed; reach forward to find it.")
     # but a measured close obstacle (a chair in front of the door) still comes first
     lay2 = build_layout(
         [("door", 0.5, [0.4, 0.1, 0.6, 0.7]), ("chair", 0.9, [0.35, 0.35, 0.65, 0.95])], *PORTRAIT
     )
-    assert compose("en", lay2, facts=facts).startswith("Careful: a chair straight ahead")
+    assert compose("en", lay2, facts=facts).startswith("Careful: a chair ahead")
 
 
 def test_french_answers_ask_facts_in_english_then_translate() -> None:
@@ -244,15 +244,14 @@ def test_blocked_ahead_says_careful_with_distance_and_the_more_open_side() -> No
         [("chair", 0.9, [0.35, 0.35, 0.65, 0.95]), ("table", 0.8, [0.75, 0.5, 0.99, 0.8])], *PORTRAIT
     )
     a = compose("en", lay)
-    assert a.startswith("Careful: a chair straight ahead, about 1 meter away.")
+    assert a.startswith("Careful: a chair ahead, about 1 meter.")
     assert "On your right: a table" in a
-    assert "It looks blocked ahead. The left side looks more open: move slowly that way" in a
-    assert a.endswith("Turn the phone a little to the right so I can see it all."), (
-        "the table is cut at the edge"
-    )
+    assert "Blocked ahead; the left side looks more open." in a
+    # blocked: the advice is enough; no extra "turn the phone" sentence (short answers)
+    assert a.endswith("Blocked ahead; the left side looks more open.")
     fr = compose("fr", lay)
-    assert fr.startswith("Attention : une chaise juste devant vous, à environ 1 mètre.")
-    assert "Cela semble bloqué devant vous. Le côté gauche semble plus dégagé" in fr
+    assert fr.startswith("Attention : une chaise devant vous, à environ 1 mètre.")
+    assert "Bloqué devant vous ; le côté gauche semble plus dégagé." in fr
 
 
 def test_vlm_facts_with_measured_distance_replacing_the_vague_one() -> None:
@@ -262,8 +261,8 @@ def test_vlm_facts_with_measured_distance_replacing_the_vague_one() -> None:
     )
     a = compose("en", lay, facts=facts)
     assert a == (
-        "Ahead: a door, about 2.5 meters away. On your left: a wall. The door looks open. "
-        "It looks passable: the way ahead seems open in the camera view. Walk slowly and keep using your cane."
+        # the wall on the left is left out: the way is open and nothing there was measured as near (short answer)
+        "Ahead: a door, about 2.5 meters. Door looks open. Looks passable. Go slowly."
     )
 
 
@@ -273,33 +272,29 @@ def test_closed_door_ahead_never_says_the_way_looks_open() -> None:
     facts = parse_vlm_nav("Ahead: door\nLeft: nothing\nRight: nothing\nWay: open\nDoor: closed")
     a = compose("en", lay, facts=facts)
     assert "looks open" not in a
-    assert a.endswith("The door ahead looks closed. To go through, move slowly and reach forward to find it.")
+    assert a.endswith("The door looks closed; reach forward to find it.")
     fr = compose("fr", lay, facts=facts)
-    assert "semble ouvert" not in fr and "La porte devant vous semble fermée." in fr
+    assert "semble ouvert" not in fr and "La porte semble fermée ;" in fr
     # a closed door on the SIDE does not block the way ahead
     side = build_layout([("door", 0.5, [0.75, 0.1, 0.95, 0.7])], *PORTRAIT)
     a2 = compose("en", side, facts=parse_vlm_nav("Ahead: a corridor\nRight: a door\nWay: open\nDoor: closed"))
-    assert "The door looks closed." in a2 and "It looks passable: the way ahead seems open" in a2
+    assert "Door looks closed." in a2 and "Looks passable." in a2
 
 
 def test_without_any_model_it_still_answers_and_states_the_limit() -> None:
     a = compose("en", NavLayout())
-    assert a.startswith(
-        "I don't see anything large straight ahead, but I can miss walls, glass and low objects."
-    )
+    assert a.startswith("No large object detected ahead.")
     assert "I'm not sure" not in a
 
 
 def test_looming_alone_says_something_seems_very_close() -> None:
-    assert compose("en", NavLayout(), looming_ahead=True).startswith(
-        "Careful: something seems very close ahead."
-    )
+    assert compose("en", NavLayout(), looming_ahead=True).startswith("Careful: something very close ahead.")
 
 
 def test_crossing_never_judges_traffic_even_in_the_dark() -> None:
     a = compose("en", NavLayout(), crossing=True, asks_safety=True, quality_flags=["dark"])
-    assert a.startswith("I can only tell you what the camera shows.")
-    assert "I can't judge traffic or crossing lights." in a
+    assert a.startswith("Camera view only.")
+    assert "I can't judge traffic or lights." in a
 
 
 def test_no_composed_answer_ever_contains_a_safety_claim() -> None:
@@ -370,7 +365,7 @@ def test_can_i_pass_uses_the_live_frame_detections_and_answers(api: Api) -> None
     api.fakes["detector"].override = [("chair", 0.9, [0.35, 0.35, 0.65, 0.95])]
     a = api.ask(dev, sid, "Can I pass?")
     assert a["mode"] == "guidance" and a["intent"] == "navigate" and not a["abstained"]
-    assert a["text"].startswith("Careful: a chair straight ahead")
+    assert a["text"].startswith("Careful: a chair ahead")
     assert not contains_unsafe_claim(a["text"])
 
 
@@ -386,8 +381,8 @@ def test_vlm_facts_are_used_for_walking_questions_in_french(api: Api) -> None:
     api.fakes["detector"].override = []
     a = api.ask(dev, sid, "Est-ce que je peux avancer ?", "fr")
     assert a["mode"] == "guidance" and "fake-vlm" in a["model"]
-    assert a["text"].startswith("Devant vous : un couloir. À votre gauche : une plante.")
-    assert "Cela semble praticable : le passage devant semble ouvert sur l'image" in a["text"]
+    assert a["text"].startswith("Devant vous : un couloir. Le passage semble praticable.")
+    assert "Le passage semble praticable." in a["text"]
     assert len(vlm.calls) == 2
     assert vlm.calls[0][0].startswith("Fill in these five lines") and vlm.calls[0][2] == 1, (
         "facts: image + English"
@@ -406,7 +401,7 @@ def test_a_vlm_that_claims_safety_is_never_spoken(api: Api) -> None:
     _live(api, scene_image("blank_wall"))
     api.fakes["detector"].override = []
     a = api.ask(dev, sid, "Is it safe to walk forward?")
-    assert a["text"].startswith("I can only tell you what the camera shows.")
+    assert a["text"].startswith("Camera view only.")
     assert not contains_unsafe_claim(a["text"]) and "clear" not in a["text"].lower()
 
 
@@ -455,7 +450,7 @@ def test_without_a_live_view_it_says_how_to_fix_it(api: Api) -> None:
     sid = api.session(dev)
     a = api.ask(dev, sid, "Can I pass?")
     assert a["mode"] == "guidance" and a["abstained"]
-    assert a["text"].startswith("I can't see right now. Hold the phone upright")
+    assert a["text"].startswith("No camera view. Hold the phone upright")
 
 
 def test_a_recent_stored_frame_is_used_when_no_live_frame(api: Api) -> None:
@@ -479,12 +474,12 @@ def test_framing_hint_points_toward_the_cut_object() -> None:
     assert framing_hint(build_layout([("sign", 0.5, [0.4, 0.0, 0.6, 0.2])], *PORTRAIT)) == "up"
     assert framing_hint(build_layout([("door", 0.5, [0.4, 0.1, 0.6, 0.7])], *PORTRAIT)) is None
     a = compose("en", build_layout([("door", 0.5, [0.0, 0.1, 0.3, 0.7])], *PORTRAIT))
-    assert "Turn the phone a little to the left so I can see it all." in a
-    assert "I can't tell whether the door is open or closed." in a, "a door is always given a state"
+    assert "Turn the phone slightly left." in a
+    assert "Can't tell if the door is open." in a, "a door is always given a state"
 
 
 def test_nothing_seen_suggests_scanning() -> None:
-    assert compose("en", NavLayout()).endswith("Turn the phone slowly left and right so I can see more.")
+    assert compose("en", NavLayout()).endswith("Scan slowly left and right.")
 
 
 def test_state_key_for_keep_checking_mode() -> None:
@@ -523,13 +518,13 @@ def test_nav_state_is_returned_to_the_phone(api: Api) -> None:
 @pytest.mark.parametrize(
     "q,lang,start",
     [
-        ("How are you?", "en", "I'm doing well"),
-        ("Hello", "en", "Hello! I'm here and listening."),
+        ("How are you?", "en", "Fine, thanks."),
+        ("Hello", "en", "Hello. Ask me anything."),
         ("Thank you", "en", "You're welcome."),
-        ("Who are you?", "en", "I'm World Out Loud"),
-        ("What can you do?", "en", "I can tell you what's in front of you"),
-        ("Comment ça va ?", "fr", "Je vais bien"),
-        ("Qui es-tu ?", "fr", "Je suis World Out Loud"),
+        ("Who are you?", "en", "World Out Loud:"),
+        ("What can you do?", "en", "I describe your surroundings"),
+        ("Comment ça va ?", "fr", "Bien, merci."),
+        ("Qui es-tu ?", "fr", "World Out Loud :"),
     ],
 )
 def test_small_talk_never_gets_im_not_sure(api: Api, q: str, lang: str, start: str) -> None:
@@ -553,10 +548,10 @@ def test_chat_uses_the_model_when_available_but_never_its_english_in_french(api:
     sid = api.session(dev)
     _install_vlm(api, "I'm great, thanks for asking! What would you like to know about your surroundings?")
     a = api.ask(dev, sid, "How are you?")
-    assert a["text"] == "I'm great, thanks for asking! What would you like to know about your surroundings?"
+    assert a["text"] == "I'm great, thanks for asking!", "one sentence; no question back"
     sid_fr = api.session(dev, language="fr")
     b = api.ask(dev, sid_fr, "Comment ça va ?", "fr")
-    assert b["text"].startswith("Je vais bien"), "English model text is replaced by the French built-in reply"
+    assert b["text"].startswith("Bien, merci"), "English model text is replaced by the French built-in reply"
 
 
 def test_open_question_goes_to_the_model_with_the_live_picture(api: Api) -> None:
@@ -567,6 +562,52 @@ def test_open_question_goes_to_the_model_with_the_live_picture(api: Api) -> None
     a = api.ask(dev, sid, "What kind of place is this?")
     assert a["text"] == "It looks like an office with a desk and a window."
     assert vlm.calls[-1][2] == 1, "the live picture is sent"
+
+
+def test_model_filler_is_cut_from_the_spoken_answer(api: Api) -> None:
+    _, dev = api.pair()
+    sid = api.session(dev)
+    _install_vlm(
+        api, "The image shows a desk by a window, about 2 m ahead. Let me know if you need anything else!"
+    )
+    _live(api, _portrait("blank_wall"))
+    a = api.ask(dev, sid, "What kind of place is this?")
+    assert a["text"] == "A desk by a window, about 2 m ahead."
+
+
+def test_a_covered_camera_is_said_in_four_words_without_asking_the_model(api: Api) -> None:
+    import numpy as np
+
+    _, dev = api.pair()
+    sid = api.session(dev)
+    vlm = _install_vlm(api, "The image is completely black. There is nothing visible to describe.")
+    _live(api, np.zeros((1280, 720, 3), np.uint8))
+    a = api.ask(dev, sid, "What is in front of me?")
+    assert a["text"] == "Camera covered or too dark."
+    assert not vlm.calls, "no model call for a black picture"
+    fr = api.ask(dev, api.session(dev, language="fr"), "Qu'est-ce qu'il y a devant moi ?", "fr")
+    assert fr["text"] == "Caméra couverte ou trop sombre."
+
+
+@pytest.mark.parametrize(
+    "raw,short",
+    [
+        (
+            "In the picture, a red exit sign above the door. I hope this helps.",
+            "A red exit sign above the door.",
+        ),
+        ("I'm here if you need anything. Just let me know.", ""),
+        ("L'image montre une porte fermée. N'hésitez pas à demander.", "Une porte fermée."),
+        (
+            "A chair, 1 m ahead. A table on the left. A door on the right.",
+            "A chair, 1 m ahead. A table on the left.",
+        ),
+    ],
+)
+def test_concise_keeps_facts_and_drops_filler(raw: str, short: str) -> None:
+    from app.services.answering import concise
+
+    assert concise(raw) == short
 
 
 def test_french_never_speaks_a_leftover_english_noun() -> None:
@@ -595,7 +636,7 @@ def test_goodbye_gets_a_goodbye(api: Api) -> None:
     _, dev = api.pair()
     sid = api.session(dev)
     a = api.ask(dev, sid, "Bye!")
-    assert a["mode"] == "chat" and a["text"].startswith("Goodbye!")
+    assert a["mode"] == "chat" and a["text"].startswith("Bye.")
 
 
 def test_unanswered_describe_question_uses_the_live_picture(api: Api) -> None:
@@ -656,5 +697,5 @@ def test_door_question_gets_a_focused_second_look(api: Api) -> None:
     api.fakes["detector"].override = [("door", 0.5, [0.2, 0.0, 0.8, 1.0])]
     a = api.ask(dev, sid, "La porte est tout est-il ouverte ?", "fr")
     assert a["intent"] == "navigate" and "door_check:closed" in a["reasons"]
-    assert "La porte devant vous semble fermée" in a["text"]
+    assert "La porte semble fermée" in a["text"]
     assert any("open (you can see through" in c[0] for c in vlm.calls)

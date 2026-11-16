@@ -60,6 +60,7 @@ HEIGHT_M: dict[str, float] = {
 # things that physically stand in the way of a walking person (small items on tables are ignored)
 OBSTACLES = set(HEIGHT_M) - {"window", "stop sign", "elevator", "door"}
 AHEAD_BAND = (0.33, 0.67)
+DOOR_WIDTH_M = (0.6, 1.5)  # a door width outside this is a measuring error, not said
 CLOSE_M = 1.5  # "careful: ... ahead"
 NEAR_M = 2.5  # counts against "more open" for a side
 
@@ -73,6 +74,7 @@ class NavItem:
     area: float
     cut_bottom: bool  # part of it is below the picture: closer than the estimate
     bbox: list[float] = field(default_factory=lambda: [0.0, 0.0, 1.0, 1.0])
+    width_m: float | None = None  # measured with the depth map (doors only, for now)
 
     @property
     def close(self) -> bool:
@@ -124,17 +126,62 @@ def estimate_distance_m(lbl: str, bbox: list[float], img_w: int, img_h: int) -> 
     return float(min(15.0, max(0.3, d)))
 
 
-def build_layout(dets: list[tuple[str, float, list[float]]], img_w: int, img_h: int) -> NavLayout:
+def calibrate_depth(
+    depth: Any, dets: list[tuple[str, float, list[float]]], img_w: int, img_h: int, scale: Any = None
+) -> None:
+    """Sets ``depth.scale`` (model metres -> real metres) from known-size objects seen whole in this picture,
+    through the running ``scale`` (DepthScale); without anchors the running value is used."""
+    from app.services.depth.engine import ANCHOR_LABELS
+
+    ratios: list[float] = []
+    raw_scale, depth.scale = depth.scale, 1.0
+    for lbl, score, box in dets:
+        if lbl not in ANCHOR_LABELS or score < 0.5 or box[1] < 0.02 or box[3] > 0.98:
+            continue  # only whole objects: a cut one looks smaller, so its typical-height distance is wrong
+        typical = estimate_distance_m(lbl, box, img_w, img_h)
+        model = depth.distance_in(box)
+        if typical is not None and model:
+            ratios.append(typical / model)
+    if scale is not None:
+        depth.scale = scale.update(ratios)
+    elif ratios:
+        depth.scale = sorted(ratios)[len(ratios) // 2]
+    else:
+        depth.scale = raw_scale
+
+
+def build_layout(
+    dets: list[tuple[str, float, list[float]]], img_w: int, img_h: int, depth: Any = None, scale: Any = None
+) -> NavLayout:
+    """``depth``: an optional metric depth map (app.services.depth.engine.DepthMap). With it, distances are
+    measured per object (and doors get a width); without it, they come from the object's typical height.
+    ``scale``: the running DepthScale that turns model metres into real ones."""
+    if depth is not None:
+        calibrate_depth(depth, dets, img_w, img_h, scale)
     items: list[NavItem] = []
     for lbl, score, box in dets:
         area = max(0.0, box[2] - box[0]) * max(0.0, box[3] - box[1])
         if area < 0.004:
             continue
+        dist = depth.distance_in(box) if depth is not None else None
+        if dist is not None:
+            dist = float(min(15.0, max(0.3, dist)))
+        else:
+            dist = estimate_distance_m(lbl, box, img_w, img_h)
+        width = None
+        if depth is not None and dist is not None and lbl == "door" and box[0] > 0.01 and box[2] < 0.99:
+            # Only a door seen roughly face-on: an open door leaf seen edge-on is a narrow box, and its "width"
+            # (29-47 cm on real frames, 2026-11-16) is not the doorway. Implausible values are left unsaid.
+            px_w, px_h = (box[2] - box[0]) * img_w, (box[3] - box[1]) * img_h
+            if px_h > 0 and px_w / px_h >= 0.3:
+                w_m = depth.width_m(box, dist)
+                width = w_m if DOOR_WIDTH_M[0] <= w_m <= DOOR_WIDTH_M[1] else None
         items.append(
             NavItem(
                 label=lbl,
                 side=side_of(box),
-                distance_m=estimate_distance_m(lbl, box, img_w, img_h),
+                width_m=width,
+                distance_m=dist,
                 score=score,
                 area=area,
                 cut_bottom=box[3] >= 0.98,
@@ -482,8 +529,16 @@ def _item_name(lang: str, i: NavItem) -> str:
     return f"{article(lang, i.label)} {label(lang, i.label)}"
 
 
+def _width(lang: str, w: float | None) -> str:
+    if w is None or not 0.3 <= w <= 4.0:
+        return ""
+    if w < 1.0:
+        return t(lang, "nav_width_cm", n=int(round(w * 10)) * 10)
+    return t(lang, "nav_width_m", m=f"{w:.1f}".replace(".", "," if lang == "fr" else "."))
+
+
 def _item_phrase(lang: str, i: NavItem) -> str:
-    return _item_name(lang, i) + _dist(lang, i.distance_m, i.cut_bottom)
+    return _item_name(lang, i) + _dist(lang, i.distance_m, i.cut_bottom) + _width(lang, i.width_m)
 
 
 def _side_word(lang: str, side: str) -> str:
@@ -583,10 +638,17 @@ def compose_navigation_state(
     else:
         parts.append(t(lang, "nav_ahead_none"))
 
-    # --- left / right
+    # --- left / right: only when it matters (something near there, or the way ahead is not open), so the answer
+    # stays short; a far table on the left is noise for someone walking
+    hard = blocked is not None or looming_ahead or (facts is not None and facts.way in ("blocked", "partly"))
     for side in ("left", "right"):
-        vlm_text = getattr(facts, side) if facts is not None else ""
-        near = [i for i in layout.side(side) if i.label in OBSTACLES or i.label == "door"][:2]
+        vlm_text = getattr(facts, side) if facts is not None and hard else ""
+        near = [
+            i
+            for i in layout.side(side)
+            if (i.label in OBSTACLES or i.label == "door")
+            and (hard or i.close or (i.distance_m is not None and i.distance_m <= NEAR_M))
+        ][:2]
         if vlm_text:
             parts.append(t(lang, f"nav_{side}", what=with_article(lang, vlm_text)))
         elif near:
@@ -640,12 +702,16 @@ def compose_navigation_state(
     else:
         parts.append(t(lang, "nav_unclear"))
 
-    hint = framing_hint(layout)
+    hint = framing_hint(layout) if state == "unclear" else None  # framing advice only when it would help
     if crossing:
         pass  # keep the crossing warning short and last-heard
     elif hint is not None:
         parts.append(t(lang, f"nav_hint_{hint}"))
-    elif not layout.items and not (facts is not None and (facts.ahead or facts.left or facts.right)):
+    elif (
+        state == "unclear"
+        and not layout.items
+        and not (facts is not None and (facts.ahead or facts.left or facts.right))
+    ):
         parts.append(t(lang, "nav_hint_scan"))
     if dark:
         parts.append(t(lang, "nav_dark_note"))
@@ -660,6 +726,8 @@ def compose_navigation_state(
 
 PROX_CAREFUL_M = 1.5
 PROX_STOP_M = 0.8
+PROX_UNNAMED_M = 1.0  # a surface with no detected object (wall, pole, glass edge), from the depth map only
+AHEAD_COLS = (0.33, 0.67)
 
 
 def nearest_obstacle(services: Any, bgr: Any) -> dict[str, Any] | None:
@@ -672,8 +740,15 @@ def nearest_obstacle(services: Any, bgr: Any) -> dict[str, Any] | None:
         dets, _ = services.run_detection(bgr)
     except Exception:
         return None
+    depth = services.run_depth(bgr) if hasattr(services, "run_depth") else None
     h, w = bgr.shape[:2]
-    lay = build_layout([(d.label, d.score, d.bbox) for d in dets if d.score >= 0.4], w, h)
+    lay = build_layout(
+        [(d.label, d.score, d.bbox) for d in dets if d.score >= 0.4],
+        w,
+        h,
+        depth,
+        getattr(services, "depth_scale", None),
+    )
     best: tuple[float, NavItem] | None = None
     for i in lay.items:
         if i.label not in OBSTACLES:
@@ -688,6 +763,26 @@ def nearest_obstacle(services: Any, bgr: Any) -> dict[str, Any] | None:
             continue
         if best is None or d < best[0]:
             best = (d, i)
+    if depth is not None:
+        near = depth.nearest_ahead()
+        if near is not None and near <= PROX_UNNAMED_M and (best is None or near < best[0] - 0.3):
+            wall = NavItem(
+                label="",
+                side="ahead",
+                distance_m=near,
+                score=1.0,
+                area=0.14,
+                cut_bottom=False,
+                bbox=[AHEAD_COLS[0], 0.25, AHEAD_COLS[1], 0.65],
+            )
+            return {
+                "position": "ahead",
+                "label": None,
+                "distance_m": round(near, 1),
+                "level": 2 if near <= PROX_STOP_M else 1,
+                "avoid": avoid_side(lay, wall, depth),
+                "source": "depth",
+            }
     if best is None:
         return None
     d, i = best
@@ -696,14 +791,22 @@ def nearest_obstacle(services: Any, bgr: Any) -> dict[str, Any] | None:
         "label": i.label,
         "distance_m": round(d, 1),
         "level": 2 if d <= PROX_STOP_M else 1,
-        "avoid": avoid_side(lay, i),
+        "avoid": avoid_side(lay, i, depth),
     }
 
 
-def avoid_side(lay: NavLayout, obstacle: NavItem) -> str | None:
-    """Which way to step around ``obstacle``: a side with nothing near detected, preferring the side away from the
-    obstacle's centre. None if neither side looks more open (then the advice is to stop)."""
+SIDE_OPEN_M = 2.0  # with depth: a side counts as more open only if its nearest surface is further than this
+
+
+def avoid_side(lay: NavLayout, obstacle: NavItem, depth: Any = None) -> str | None:
+    """Which way to step around ``obstacle``: a side with nothing near detected (and, with a depth map, nothing
+    near measured), preferring the side away from the obstacle's centre. None if neither side looks more open
+    (then the advice is to stop)."""
     left_ok, right_ok = lay.side_is_open("left"), lay.side_is_open("right")
+    if depth is not None:
+        near_l, near_r = depth.nearest_in((0.0, 0.33)), depth.nearest_in((0.67, 1.0))
+        left_ok = left_ok and near_l is not None and near_l > SIDE_OPEN_M
+        right_ok = right_ok and near_r is not None and near_r > SIDE_OPEN_M
     if obstacle.side == "left":
         left_ok = False
     if obstacle.side == "right":
@@ -731,7 +834,12 @@ def obstacle_text(lang: str, cue: dict[str, Any]) -> str:
         else:
             text = t(lang, "obs_careful_obj", what=what, where=where, dist=_dist(lang, cue.get("distance_m")))
     else:
-        text = t(lang, "obs_stop" if level >= 2 else "obs_careful", where=where)
+        text = t(
+            lang,
+            "obs_stop" if level >= 2 else "obs_careful",
+            where=where,
+            dist=_dist(lang, cue.get("distance_m")),
+        )
     avoid = cue.get("avoid")
     # a suggestion to get around it, only when one side looks more open; never "the way is clear"
     if avoid in ("left", "right"):

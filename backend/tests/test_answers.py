@@ -171,8 +171,8 @@ def test_safety_questions_never_get_safe(api: Api):
         assert "safe" not in a["text"].lower() and "sûr" not in a["text"].lower()
         assert "I'm not sure" not in a["text"], "a walking question gets a useful answer"
     a = api.ask(dev, sid, "Is it safe to cross?")
-    assert a["text"].startswith("I can only tell you what the camera shows.")
-    assert "I can't judge traffic or crossing lights." in a["text"]
+    assert a["text"].startswith("Camera view only.")
+    assert "I can't judge traffic or lights." in a["text"]
 
 
 def test_emotion_refused(api: Api):
