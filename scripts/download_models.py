@@ -28,6 +28,10 @@ CORE_MODELS = {
     "Systran/faster-whisper-base": ("MIT", "speech recognition (base)"),
     "Systran/faster-whisper-small": ("MIT", "speech recognition (small)"),
     "opencv/face_detection_yunet": ("MIT", "face detection for BLURRING only (privacy; no recognition)"),
+    "depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf": (
+        "Apache-2.0 (upstream README, Small model)",
+        "metric depth: distances, door width, close walls",
+    ),
 }
 VLM_SMALL = {"HuggingFaceTB/SmolVLM-256M-Instruct": ("Apache-2.0", "small CPU-feasible VLM")}
 VLM_LARGE = {

@@ -138,3 +138,45 @@ everywhere or template echoes). Colours and quoted sign text from the VLM are no
 **Consequences.** Walking answers 2.6–3.0 s (EN) instead of 6.4–9.6 s on the CPU, with a 4× larger model. One more
 process to start (`start-vlm-gpu.ps1`); if it is down the backend retries every 15 s and answers from detections
 meanwhile. Accuracy on real scenes still has to be measured on the phone.
+
+## D-14 Short, factual speech: answer only what is asked, only when asked
+**Context.** Live test 2026-11-16: in about 10 minutes the assistant answered 25 sentences that were not meant
+for it (a conversation in the room: "I'm a DJ", "Give me your hand"), and answers carried filler ("I'm here if
+you need anything", "The image is completely black. There is nothing visible to describe."). The user: "it talks
+too much ... reply in a very straightforward, very informative way ... don't miss information."
+**Decision.**
+- Phone: a sentence is answered only if it is a question or a request (`isForAssistant`: ends with "?", starts
+  with a question word / request verb in EN or FR, mentions "in front of me" etc., or starts with "Assistant");
+  commands and call answers are checked first and always work. Everything else is ignored silently (counted).
+- Navigation answers: ahead (+ distance, + door width when measurable) -> advice; sides only when something is
+  near there or the way is not open; framing hints only when the state is unclear; no per-answer cane reminder
+  (said when obstacle warnings are turned on); "camera view only" only when safety is asked.
+- Model answers: one sentence for chat, at most two (~25 words) otherwise, answer first; `concise()` removes
+  politeness sentences and "the image shows"; a black/covered camera is answered "Camera covered or too dark."
+  without a model call.
+- Automatic messages shortened (welcome, call connected, keep-checking, location, tilt); "still looking" is a
+  vibration; tilt hints at most once a minute.
+**Consequences.** Much less speech. Risk: a real request phrased as a statement ("I wonder what this is") is
+ignored; the user can say "Assistant, ..." or ask as a question. Safety wording is unchanged in substance (never
+"safe"/"clear"; the safety filter caught two shortened phrases containing "the way is open" / "nothing ...
+ahead", which were reworded).
+
+## D-15 Distances from a metric depth model calibrated by known-size objects (no LiDAR on this phone)
+**Context.** The user asked to "always rely on the LiDAR / laser" for accurate 3D dimensions. The phone's camera
+probe reports no depth (ToF/LiDAR) camera to apps (`capabilities.tof = false`), so a laser cannot be relied on.
+**Options.** (a) Typical-height guesses only (previous; e.g. a seated person was put at 10 m); (b) ARCore Depth
+(needs exclusive camera access, conflicts with the WebRTC stream); (c) a monocular metric depth model on the
+laptop.
+**Decision.** (c) Depth Anything V2 Metric Indoor **Small** (`depth-anything/Depth-Anything-V2-Metric-Indoor-
+Small-hf`, revision 8078d68a, Apache-2.0 per the upstream README for the Small model; Base/Large are CC-BY-NC and
+not used), 252-px input, ~130-165 ms per frame on this CPU. Used for: each detected object's distance, a door's
+width (only seen face-on and 0.6-1.5 m, else not said), close surfaces with no detected object (walls, poles) in
+the obstacle warning, and which side is more open.
+**Calibration.** On 44 whole known-size objects in real phone frames (2026-11-16) the model's metres were ~1.8x
+too large (median ratio 0.56, IQR 0.46-0.62). Each picture is rescaled from the whole known-size objects in view
+(chair, door, backpack, ...; people, beds and windows are excluded because their height varies); a running scale
+(prior 0.6) is used when none is visible.
+**Consequences.** Seated person: 3.4-3.7 m instead of 10 m; chairs ~3.3-3.6 m, consistent with the floor tiles.
+Still an estimate (always "about"); glass, mirrors and darkness are weak spots; door width from an edge-on door
+leaf is never spoken (measured 29-47 cm on real frames). Accuracy against a tape measure: MANUAL TEST REQUIRED.
+If a phone exposes a real depth camera in future, it should replace the model as the source of metres.

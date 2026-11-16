@@ -48,6 +48,12 @@ class AIServices:
                 )
             return CombinedDetector(dets)
 
+        def depth_loader() -> Any:
+            from app.services.depth.engine import DEPTH_REVISION, HfMetricDepth
+
+            rev = DEPTH_REVISION if settings.depth_model.endswith("Metric-Indoor-Small-hf") else None
+            return HfMetricDepth(settings.depth_model, rev or "main", settings.depth_short_side)
+
         def text_loader() -> Any:
             from app.services.embeddings.embedders import SentenceTransformerTextEmbedder
 
@@ -93,6 +99,18 @@ class AIServices:
                 det_loader if on.detector_backend == "hf" else None,
                 "Apache-2.0",
                 device="cpu",  # detectors are not moved to CUDA,
+            )
+        )
+        from app.services.depth.engine import DepthScale
+
+        self.depth_scale = DepthScale()  # model metres -> real metres, learned from known-size objects
+        self.depth = self.registry.register(
+            ModelSlot(
+                "depth",
+                on.depth_model,
+                depth_loader if on.depth_backend == "hf" else None,
+                "Apache-2.0",
+                device="cpu",
             )
         )
         st = on.embedding_backend == "sentence-transformers"
@@ -156,6 +174,21 @@ class AIServices:
         res = det.detect(bgr)
         self.detector.record((time.perf_counter() - t0) * 1000.0)
         return res, det.model_id
+
+    def run_depth(self, bgr: np.ndarray) -> Any:
+        """Metric depth map for one picture, or None (disabled / not loaded yet / failed): callers then fall back
+        to the typical-height distance guess."""
+        try:
+            est = self.depth.get()
+        except ModelUnavailable:
+            return None
+        try:
+            dm = est.estimate(bgr)
+        except Exception:
+            logger.exception("depth estimation failed")
+            return None
+        self.depth.record(dm.elapsed_ms)
+        return dm
 
     # ---------------- embeddings ----------------
     def active_text_embedder(self) -> TextEmbedder:

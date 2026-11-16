@@ -155,6 +155,7 @@ def make_settings(tmp: Path, **kw: Any) -> Settings:
         secret_key="test-secret",
         ocr_backend="none",
         detector_backend="none",
+        depth_backend="none",
         embedding_backend="hashing",
         asr_backend="none",
         vlm_backend="none",

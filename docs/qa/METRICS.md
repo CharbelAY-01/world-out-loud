@@ -98,6 +98,24 @@ From `notebooks/04` and `03` run on this laptop (`docs/qa/results/notebooks_loca
 * Score-fusion ablation (27 queries): baseline R@1 0.852 / MRR 0.926; without recency 0.667 / 0.796; without
   lexical 0.704 / 0.828; without semantic 0.778 / 0.889; without recency+lexical 0.556 / 0.719 — every signal helps.
 
+## 5c. Metric depth (2026-11-16, laptop CPU, real phone frames)
+| Item | Result |
+|---|---|
+| Model | Depth Anything V2 Metric Indoor Small (rev 8078d68a), 252-px input |
+| Latency | 125-165 ms per 720x1280 frame (364 px: 280-370 ms) |
+| Raw scale error | model metres ~1.8x too large: median typical-height/model ratio 0.56 (IQR 0.46-0.62), n=44 objects |
+| After per-frame calibration | seated person 3.4-3.7 m (typical-height method: 10.1-10.4 m); chairs 3.2-3.6 m |
+| Door width | edge-on door leaf measured 0.29-0.47 m -> not spoken (rule: face-on and 0.6-1.5 m only) |
+| Ground truth (tape measure) | MANUAL TEST REQUIRED |
+
+## 5d. Talking less (2026-11-16)
+| Item | Before | After |
+|---|---|---|
+| Background sentences answered (logged live test, 21 distinct) | 21 of 21 | 0 of 21 (unit test) |
+| Real requests still answered (15 EN/FR examples) | 15 | 15 |
+| Welcome message | 4 sentences | 1 sentence |
+| "Still looking" after 4 s | spoken | vibration |
+
 ## 6. Tests
 | suite | result |
 |---|---|

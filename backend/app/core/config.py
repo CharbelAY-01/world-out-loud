@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     detector_backend: Literal["hf", "none"] = "hf"
     detector_model: str = "PekingU/rtdetr_r18vd_coco_o365"
     detector_threshold: float = 0.5
+    # metric depth from the camera picture (no LiDAR/ToF needed): object distances, door widths, close surfaces
+    depth_backend: Literal["hf", "none"] = "hf"
+    depth_model: str = "depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf"
+    depth_short_side: int = 252  # model input; 252 px ~160 ms on a laptop CPU, 364 px ~300 ms
     open_vocab_model: str | None = "google/owlvit-base-patch32"
     open_vocab_labels: list[str] = ["door", "sign", "stairs", "exit sign", "elevator", "window"]
     open_vocab_threshold: float = 0.12
