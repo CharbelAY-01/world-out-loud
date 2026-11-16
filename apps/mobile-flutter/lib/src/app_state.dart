@@ -820,15 +820,31 @@ class AppState extends ChangeNotifier {
     if (fix == null) return t(locationSharing ? 'sense.noFix' : 'sense.locationAsk');
     final place = await s.placeOf(fix, lang);
     final parts = <String>[];
-    if (place != null && (place.street ?? place.area ?? place.city) != null) {
-      final where = [place.street, place.area, place.city].whereType<String>().toSet().join(', ');
-      parts.add(t('sense.youAreOn', {'where': where}));
+    final acc = fix.accuracyM.round();
+    // A street or landmark is only said when the fix can tell streets apart; otherwise only the area.
+    final precise = acc <= 50;
+    final names = place == null
+        ? <String>[]
+        : (precise
+                  ? [
+                      place.landmark,
+                      place.street,
+                      place.area,
+                      place.city ?? (place.area == null ? place.district : null),
+                    ]
+                  : [place.locality, if (place.area != null) place.city])
+              .whereType<String>()
+              .fold<List<String>>(
+                [],
+                (out, n) => out.any((o) => o.toLowerCase() == n.toLowerCase()) ? out : (out..add(n)),
+              );
+    if (names.isNotEmpty) {
+      parts.add(t(precise ? 'sense.youAreOn' : 'sense.roughly', {'where': names.join(', ')}));
     } else {
       parts.add(t('sense.noAddress'));
     }
     final h = s.heading;
     if (h != null) parts.add(t('sense.facing', {'dir': CompassMath.cardinal(lang, h)}));
-    final acc = fix.accuracyM.round();
     parts.add(t(acc > 25 ? 'sense.accuracyPoor' : 'sense.accuracy', {'m': acc}));
     if (locationSharing) rtc?.sendInfo({'type': 'location', ...fix.toJson(), 'heading': h});
     return parts.join(' ');

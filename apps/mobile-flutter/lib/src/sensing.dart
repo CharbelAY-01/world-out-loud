@@ -181,8 +181,78 @@ class GeoFix {
 }
 
 class Place {
-  Place({this.street, this.area, this.city, this.country});
-  final String? street, area, city, country;
+  Place({this.landmark, this.street, this.area, this.city, this.district, this.country});
+
+  /// A named place nearby (a school, a shop, a building), if the geocoder knows one.
+  final String? landmark, street, area, city, district, country;
+
+  /// Smallest named area: neighbourhood, else town, else district.
+  String? get locality => area ?? city ?? district;
+}
+
+/// One geocoder result as plain strings (built from the platform placemark; pure so it can be tested).
+class RawPlace {
+  const RawPlace({
+    this.name,
+    this.street,
+    this.thoroughfare,
+    this.subLocality,
+    this.locality,
+    this.subAdministrativeArea,
+    this.country,
+  });
+  final String? name, street, thoroughfare, subLocality, locality, subAdministrativeArea, country;
+}
+
+// Open Location Code ("VGP9+M4"), with or without a trailing town ("VGP9+M4, Baabda").
+final _plusCode = RegExp(r'^[23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{0,3}[\s,]*', caseSensitive: false);
+final _coords = RegExp(r'-?\d{1,3}[.,]\d{2,}\s*[,;/ ]\s*-?\d{1,3}[.,]\d{2,}');
+final _unnamed = RegExp(r'unnamed|sans nom|without name|^route$|^road$|^rue$', caseSensitive: false);
+
+/// A place name worth saying aloud, or null: geocoders in many countries return coordinates,
+/// plus codes, house numbers or "Unnamed Road" where they have no real name.
+String? cleanPlaceName(String? raw) {
+  if (raw == null) return null;
+  var s = raw.trim().replaceFirst(_plusCode, '').trim();
+  if (s.isEmpty || _coords.hasMatch(s) || _unnamed.hasMatch(s)) return null;
+  if (!RegExp(r'\p{L}{2,}', unicode: true).hasMatch(s)) return null; // only digits / symbols
+  if (RegExp(r'^\d').hasMatch(s) && s.split(RegExp(r'\s+')).length < 2) return null; // "12", "12B"
+  s = s.replaceFirst(RegExp(r'\s+(District|Caza|Qada|Kaza)$', caseSensitive: false), '');
+  return s;
+}
+
+/// The most precise usable names across all geocoder results (the first one is often the least useful).
+Place pickPlace(List<RawPlace> results) {
+  String? first(String? Function(RawPlace r) f) {
+    for (final r in results) {
+      final v = cleanPlaceName(f(r));
+      if (v != null) return v;
+    }
+    return null;
+  }
+
+  final street = first((r) => r.thoroughfare) ?? first((r) => r.street);
+  final area = first((r) => r.subLocality);
+  final city = first((r) => r.locality);
+  final district = first((r) => r.subAdministrativeArea);
+  final known = {street, area, city, district}.whereType<String>().map((e) => e.toLowerCase()).toSet();
+  String? landmark;
+  for (final r in results) {
+    final n = cleanPlaceName(r.name);
+    if (n == null || RegExp(r'^\d').hasMatch(n)) continue; // "12 Rue X" is an address, not a landmark
+    final low = n.toLowerCase();
+    if (known.any((k) => low == k || low.contains(k) || k.contains(low))) continue;
+    landmark = n;
+    break;
+  }
+  return Place(
+    landmark: landmark,
+    street: street,
+    area: area,
+    city: city,
+    district: district,
+    country: first((r) => r.country),
+  );
 }
 
 /// What this phone has (reported once, shown in Settings, sent to the laptop). ToF is detected, not yet used.
@@ -329,7 +399,7 @@ class DeviceSensors implements Sensors {
       await _gps?.cancel();
       _gps =
           Geolocator.getPositionStream(
-            locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, distanceFilter: 10),
+            locationSettings: const LocationSettings(accuracy: LocationAccuracy.best, distanceFilter: 5),
           ).listen((pos) {
             lastFix = GeoFix(pos.latitude, pos.longitude, pos.accuracy, pos.timestamp, speed: pos.speed);
             _out.add(LocationUpdate(lastFix!));
@@ -349,14 +419,18 @@ class DeviceSensors implements Sensors {
   @override
   Future<GeoFix?> currentFix() async {
     final recent = lastFix;
-    if (recent != null && DateTime.now().difference(recent.time) < const Duration(seconds: 20)) return recent;
+    final fresh = recent != null && DateTime.now().difference(recent.time) < const Duration(seconds: 20);
+    if (fresh && recent.accuracyM <= 30) return recent; // a good, recent GPS fix
     try {
       final p = await Geolocator.checkPermission();
       if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return recent;
+      // Ask for satellite precision; a Wi-Fi / cell estimate (often 50-100 m) is only the fallback.
       final pos = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(accuracy: LocationAccuracy.high, timeLimit: Duration(seconds: 10)),
+        locationSettings: const LocationSettings(accuracy: LocationAccuracy.best, timeLimit: Duration(seconds: 8)),
       );
-      return lastFix = GeoFix(pos.latitude, pos.longitude, pos.accuracy, pos.timestamp, speed: pos.speed);
+      final got = GeoFix(pos.latitude, pos.longitude, pos.accuracy, pos.timestamp, speed: pos.speed);
+      if (fresh && recent.accuracyM < got.accuracyM) return recent;
+      return lastFix = got;
     } catch (_) {
       return recent;
     }
@@ -368,9 +442,18 @@ class DeviceSensors implements Sensors {
       final g = geo.Geocoding(locale: Locale(lang.code));
       final list = await g.placemarkFromCoordinates(fix.lat, fix.lon);
       if (list.isEmpty) return null;
-      final p = list.first;
-      String? s(String? v) => (v == null || v.trim().isEmpty) ? null : v.trim();
-      return Place(street: s(p.street), area: s(p.subLocality), city: s(p.locality), country: s(p.country));
+      return pickPlace([
+        for (final p in list)
+          RawPlace(
+            name: p.name,
+            street: p.street,
+            thoroughfare: p.thoroughfare,
+            subLocality: p.subLocality,
+            locality: p.locality,
+            subAdministrativeArea: p.subAdministrativeArea,
+            country: p.country,
+          ),
+      ]);
     } catch (_) {
       return null; // no network for the phone's geocoder: coordinates are still shared with the helper
     }

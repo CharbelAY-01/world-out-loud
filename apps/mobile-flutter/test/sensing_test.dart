@@ -79,4 +79,46 @@ void main() {
     }
     expect(e2, isNull);
   });
+
+  group('place names', () {
+    test('coordinates, plus codes, unnamed roads and bare numbers are never spoken', () {
+      expect(cleanPlaceName('33.861749, 35.522755'), isNull);
+      expect(cleanPlaceName('VGP9+M4'), isNull);
+      expect(cleanPlaceName('VGP9+M4, Baabda'), 'Baabda');
+      expect(cleanPlaceName('Unnamed Road'), isNull);
+      expect(cleanPlaceName('Route sans nom'), isNull);
+      expect(cleanPlaceName('12'), isNull);
+      expect(cleanPlaceName('  '), isNull);
+      expect(cleanPlaceName('Baabda District'), 'Baabda');
+      expect(cleanPlaceName('Rue Sami El Solh'), 'Rue Sami El Solh');
+    });
+
+    test('the most precise names are taken from all results, not only the first', () {
+      final p = pickPlace(const [
+        RawPlace(name: 'VGP9+M4', street: '33.861749, 35.522755', subAdministrativeArea: 'Baabda District'),
+        RawPlace(
+          name: 'Université Antonine',
+          street: 'Rue Mar Roukoz',
+          thoroughfare: 'Rue Mar Roukoz',
+          subLocality: 'Hadat',
+          locality: 'Baabda',
+        ),
+      ]);
+      expect(p.landmark, 'Université Antonine');
+      expect(p.street, 'Rue Mar Roukoz');
+      expect(p.area, 'Hadat');
+      expect(p.city, 'Baabda');
+      expect(p.district, 'Baabda');
+      expect(p.locality, 'Hadat');
+    });
+
+    test('a name that only repeats the street or the town is not a landmark', () {
+      final p = pickPlace(const [
+        RawPlace(name: '12 Rue Hamra', thoroughfare: 'Rue Hamra', locality: 'Beirut'),
+        RawPlace(name: 'Rue Hamra', thoroughfare: 'Rue Hamra', locality: 'Beirut'),
+      ]);
+      expect(p.landmark, isNull);
+      expect(p.street, 'Rue Hamra');
+    });
+  });
 }

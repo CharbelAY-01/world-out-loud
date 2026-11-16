@@ -510,6 +510,27 @@ void main() {
     expect(h.speaker.spoken.last, 'Location is off. Say location on to turn it on.');
   });
 
+  testWidgets('"Where am I?" with an imprecise fix names only the area, never coordinates', (tester) async {
+    final h = await boot(tester, store: paired);
+    h.sensors.fix = GeoFix(33.861749, 35.522755, 82.5, DateTime.now());
+    h.sensors.place = pickPlace(const [
+      RawPlace(name: 'VGP9+M4', street: '33.861749, 35.522755', subAdministrativeArea: 'Baabda District'),
+      RawPlace(name: 'Some Shop', thoroughfare: 'Rue Mar Roukoz', subLocality: 'Hadat', locality: 'Baabda'),
+    ]);
+    await startLive(tester, h);
+    await speak(tester, h, 'Where am I?');
+    final said = h.speaker.spoken.last;
+    expect(
+      said,
+      startsWith('You are roughly in Hadat, Baabda. You are facing north-east. The position is not precise here'),
+    );
+    expect(said, isNot(contains('33.')));
+    expect(said, isNot(contains('Rue Mar Roukoz')), reason: 'an 80 m fix cannot tell streets apart');
+    h.sensors.fix = GeoFix(33.861749, 35.522755, 9, DateTime.now());
+    await speak(tester, h, 'Where am I?');
+    expect(h.speaker.spoken.last, startsWith('You are near Some Shop, Rue Mar Roukoz, Hadat, Baabda.'));
+  });
+
   testWidgets('location sharing is opt-in by voice; position updates then reach the laptop', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
