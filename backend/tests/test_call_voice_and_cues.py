@@ -90,9 +90,9 @@ def test_cue_texts_are_short_and_never_claim_safety() -> None:
         {"level": 2, "position": "ahead", "avoid": "left"},
     ]
     en = [obstacle_text("en", c) for c in cases]
-    assert en[0] == "Careful: a chair ahead, about 1 meter away. Step to your right, slowly."
+    assert en[0] == "Careful: a chair ahead, about 1 meter. Step right."
     assert en[1] == "Stop! A person very close ahead."
-    assert en[3] == "Stop! Something seems very close ahead. Step to your left, slowly."
+    assert en[3] == "Stop! Something very close ahead. Step left."
     fr = [obstacle_text("fr", c) for c in cases]
     assert fr[0].startswith("Attention : une chaise devant vous") and "droite" in fr[0]
     for s in en + fr:

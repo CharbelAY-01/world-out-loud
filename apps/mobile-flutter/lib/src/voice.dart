@@ -494,6 +494,31 @@ VoiceCommand? parseCallReply(String transcript) {
   return null;
 }
 
+final _wakeWord = RegExp(r'^(hey |ok |okay |dis |he )?(assistant|assistante|world out loud)\b');
+final _requestStart = RegExp(
+  r'^(what|whats|what s|where|wheres|where s|who|whos|which|how|why|when|is|are|am|was|were|can|could|do|does|did|'
+  r'will|would|should|any|tell|read|describe|look|find|check|show|count|guide|help|say|give me the|'
+  r'quoi|que|qu|quel|quelle|quels|quelles|ou|comment|combien|pourquoi|quand|est ce|y a t il|peux|pouvez|puis|'
+  r'dis moi|dites moi|lis|lisez|decris|decrivez|regarde|regardez|cherche|trouve|verifie|aide|montre|compte|'
+  r'qui)\b',
+);
+final _requestInside = RegExp(
+  r"\b(in front of me|around me|ahead of me|near me|on my (left|right)|(i want|i need|i d like) to (know|read|"
+  r"find|see|go|pass)|devant moi|autour de moi|a ma (gauche|droite)|je (veux|voudrais) (savoir|lire|trouver|"
+  r"passer|aller))\b",
+);
+
+/// Is this sentence meant for the assistant? It answers questions and requests ("what's ahead", "read this",
+/// "can I pass", anything starting with "assistant"), not a conversation nearby or the user talking to someone
+/// else ("I'm a DJ", "give me your hand"). Commands are handled before this check, so they always work.
+bool isForAssistant(String transcript) {
+  final raw = transcript.trim();
+  if (raw.endsWith('?')) return true; // Whisper punctuates questions
+  final t = normalizeSpeech(raw).replaceAll("'", ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (t.isEmpty) return false;
+  return _wakeWord.hasMatch(t) || _requestStart.hasMatch(t) || _requestInside.hasMatch(t);
+}
+
 /// Words a screen reader adds when it reads a control ("Pause listening, button, double tap to activate").
 const _screenReaderWords = {
   'button', 'double', 'tap', 'activate', 'heading', 'selected', 'switch', 'checked', 'unchecked', //

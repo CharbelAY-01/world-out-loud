@@ -116,7 +116,10 @@ class AppState extends ChangeNotifier {
   bool _userPaused = false;
   bool _speaking = false;
   DateTime _deafUntil = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _commandCheck = false; // one "is this a command?" check at a time while an answer is in progress
+  bool _commandCheck = false;
+
+  /// Sentences heard that were not meant for the assistant (a conversation nearby), ignored silently.
+  int ignoredNotForMe = 0; // one "is this a command?" check at a time while an answer is in progress
   DateTime _lastCallPrompt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastObstacleAt = DateTime.fromMillisecondsSinceEpoch(0);
   final List<(DateTime, String)> _recentlySaid = [];
@@ -588,6 +591,10 @@ class AppState extends ChangeNotifier {
         _promptCallReply(); // never sent to the AI while the phone rings
         return;
       }
+      if (cmd == null && !isForAssistant(text)) {
+        ignoredNotForMe++; // talk nearby, not a question for the assistant: stay quiet
+        return;
+      }
       if (guiding &&
           !const {
             VoiceCommand.repeat,
@@ -673,8 +680,7 @@ class AppState extends ChangeNotifier {
     _thinkingCue?.cancel();
     _thinkingCue = Timer(thinkingCueAfter, () {
       if (seq == _utteranceSeq && voice == VoicePhase.thinking && !speaker.speaking) {
-        unawaited(speaker.speak(t('voice.stillLooking'), lang, rate: speechRate));
-        _remember(t('voice.stillLooking'));
+        unawaited(haptic?.call(Haptic.heard)); // still working: felt, not heard (less talking)
       }
     });
     final a = await api.ask(sessionId!, question, lang.code, voice: true, asrMs: asrMs, asrModel: asrModel);
@@ -855,7 +861,7 @@ class AppState extends ChangeNotifier {
         }
       case TiltHint(:final kind):
         final now = _clock();
-        if (now.difference(_lastTiltHint) < const Duration(seconds: 20) || _speaking || _busy || inCall) return;
+        if (now.difference(_lastTiltHint) < const Duration(seconds: 60) || _speaking || _busy || inCall) return;
         _lastTiltHint = now;
         announce(t(kind == 'down' ? 'sense.tiltDown' : 'sense.tiltUp'));
       case FloorChange(:final floors, :final byStairs):

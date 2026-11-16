@@ -293,10 +293,7 @@ void main() {
     final h = await boot(tester, store: paired);
     expect(h.mic.starts, 0);
     await startLive(tester, h);
-    expect(
-      h.speaker.spoken,
-      contains(startsWith('Camera connected. I am listening: just ask your question. Tap anywhere on the screen')),
-    );
+    expect(h.speaker.spoken, contains('Ready. Ask your question, or say help.'));
     expect(find.byType(TextField), findsNothing, reason: 'no typed questions');
     expect(find.text('Ask AI'), findsNothing);
     expect(find.text('Listening'), findsOneWidget);
@@ -317,6 +314,19 @@ void main() {
     expect(h.state.voice, VoicePhase.listening, reason: 'back to listening after the answer');
   });
 
+  testWidgets('talk nearby that is not for the assistant is ignored: no question, nothing said', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    final spokenBefore = h.speaker.spoken.length;
+    await speak(tester, h, "I'm a DJ.");
+    await speak(tester, h, 'Give me your hand.');
+    expect(h.server.questions, isEmpty);
+    expect(h.speaker.spoken.length, spokenBefore, reason: 'silent');
+    expect(h.state.ignoredNotForMe, 2);
+    await speak(tester, h, "What's in front of me");
+    expect(h.server.questions, hasLength(1), reason: 'a real request still gets an answer');
+  });
+
   testWidgets('background noise / Whisper "Thank you." is ignored silently: no question, nothing said', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
@@ -331,7 +341,7 @@ void main() {
   testWidgets('the app never answers its own voice (echo of what it just said)', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
-    await speak(tester, h, 'Camera connected. I am listening, just ask your question.');
+    await speak(tester, h, 'Ready. Ask your question, or say help.');
     expect(h.server.questions, isEmpty);
     expect(h.state.ignoredNoise, 1);
   });
@@ -371,7 +381,7 @@ void main() {
     expect(h.mic.running, isFalse);
     expect(h.state.voice, VoicePhase.paused);
     expect(find.text('Listen again'), findsOneWidget);
-    expect(h.speaker.spoken.last, 'Listening paused. Tap the big button to listen again.');
+    expect(h.speaker.spoken.last, 'Paused. Tap to listen again.');
 
     await act(tester, () async {
       await tester.tap(find.text('Listen again'));
@@ -411,7 +421,7 @@ void main() {
     await speak(tester, h, 'Can I pass?');
     expect(h.speaker.spoken, contains('Walking answer: open.'));
     expect(h.state.guiding, isTrue);
-    expect(h.speaker.spoken, contains(startsWith("I'll keep checking the way for a minute")));
+    expect(h.speaker.spoken, contains(startsWith('Checking the way for one minute')));
     await act(tester, () => until(() => h.speaker.spoken.contains('Walking answer: blocked:chair.'), what: 'change'));
     expect(h.speaker.spoken.where((s) => s == 'Walking answer: open.'), hasLength(1), reason: 'no repeats');
     expect(h.haptics, contains(Haptic.warning));
@@ -420,7 +430,7 @@ void main() {
     // "stop" ends it
     await speak(tester, h, 'Stop');
     expect(h.state.guiding, isFalse);
-    expect(h.speaker.spoken.last, 'I stopped checking the way.');
+    expect(h.speaker.spoken.last, 'Stopped checking.');
     final n = h.server.questions.length;
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 400)));
     expect(h.server.questions.length, n, reason: 'no more checks after stop');
@@ -432,7 +442,7 @@ void main() {
     await speak(tester, h, 'Can I pass?');
     expect(h.state.guiding, isTrue);
     await act(tester, () => until(() => !h.state.guiding, what: 'guiding ended'));
-    expect(h.speaker.spoken, contains('I stopped checking the way. Ask again whenever you like.'));
+    expect(h.speaker.spoken, contains('Stopped checking the way.'));
   });
 
   testWidgets('"keep checking" by voice starts it; pausing stops it', (tester) async {
@@ -508,7 +518,7 @@ void main() {
     expect(
       h.speaker.spoken.last,
       'You are near Rue Hamra, Ras Beirut, Beirut. You are facing north-east. '
-      'GPS accuracy about 8 meters, so not precise enough for a narrow sidewalk or indoor turns.',
+      'Accurate to about 8 meters.',
     );
     expect(h.server.questions, isEmpty, reason: 'answered on the phone');
     h.sensors.permission = false;
@@ -548,7 +558,7 @@ void main() {
     expect(h.channel.ofType('location'), isEmpty, reason: 'not shared before opting in');
     await speak(tester, h, 'Turn on location');
     expect(h.state.locationSharing, isTrue);
-    expect(h.speaker.spoken.last, startsWith('Location sharing is on.'));
+    expect(h.speaker.spoken.last, startsWith('Location sharing on.'));
     h.sensors.emit(LocationUpdate(h.sensors.fix!));
     await tester.runAsync(pump);
     expect(h.channel.ofType('location').last['lat'], 33.8938);
@@ -573,7 +583,7 @@ void main() {
       h.sensors.emit(MotionState(walking: true, turning: true));
       await pump();
     });
-    expect(h.speaker.spoken, contains('The camera is pointing at the floor. Raise the phone a little.'));
+    expect(h.speaker.spoken, contains('Camera faces the floor. Raise the phone.'));
     expect(h.speaker.spoken, contains('You seem to have gone up about 1 floor, probably by stairs.'));
     expect(h.channel.ofType('motion').last, {'type': 'motion', 'walking': true, 'turning': true});
   });

@@ -216,4 +216,54 @@ void main() {
       test('"${e.key}" -> ${e.value?.name}', () => expect(parseCallReply(e.key), e.value));
     }
   });
+
+  group('is it meant for the assistant?', () {
+    // heard during the live test of 2026-11-16 and answered, although nobody was asking the assistant
+    const notForMe = [
+      "Let's see if we can do that.",
+      "I'm going to send out this phone to the public.",
+      "I don't even know.",
+      "You want to take a lot of time? I'll see you later.",
+      'Okay, be-o-be-o-be-o.',
+      'Wow, wow, wow. Spider-Man, hey, Spider-Man.',
+      "I don't know what to say.",
+      'That is the home of the party.',
+      'Talk to you soon.',
+      "I'm going to be back in a minute.",
+      "We'll see you in the photo.",
+      "I'm a DJ.",
+      "On the screen, it's all on the screen.",
+      'Give me your hand.',
+      'This is the WSL.',
+      'Mm-hmm.',
+      "So I'm going to click on this.",
+      'If you need help with the card, tell me.',
+      'This is a service for a normal person.',
+      'Thank you, thank you.',
+      "C'est la maison de la fête.",
+    ];
+    const forMe = [
+      "What's in front of me",
+      'Can I pass?',
+      'Read the sign',
+      'Describe the room',
+      'Is the door open',
+      'How many chairs are there',
+      'Assistant, what is that',
+      'I want to know what is ahead',
+      'Tell me what you see',
+      "Qu'est-ce qu'il y a devant moi",
+      'Est-ce que la porte est ouverte',
+      'Où est la porte',
+      'Lis le panneau',
+      'Je veux savoir ce qui est à ma gauche',
+      'Il y a quoi devant moi ?',
+    ];
+    for (final s in notForMe) {
+      test('ignored: "$s"', () => expect(isForAssistant(s), isFalse));
+    }
+    for (final s in forMe) {
+      test('answered: "$s"', () => expect(isForAssistant(s), isTrue));
+    }
+  });
 }
