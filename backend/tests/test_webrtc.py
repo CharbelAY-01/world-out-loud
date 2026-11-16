@@ -556,6 +556,10 @@ def test_phone_location_and_emergency_reach_the_helper_and_are_forgotten(live_se
         await phone.send(type="location", lat=500, lon=0)
         await asyncio.sleep(0.3)
         assert get_state().rtc.status(ids["session"])["location"]["lat"] == 33.8938
+        # a helper who opens the dashboard later gets the current position immediately
+        late = Peer(live_server, ids["admin"], ids["session"])
+        assert (await late.connect())["location"]["lat"] == 33.8938
+        await late.close()
         await phone.send(type="emergency", lat=33.9, lon=35.5)
         e = await op.wait_for(lambda m: m["type"] == "emergency")
         assert e["location"]["lat"] == 33.9

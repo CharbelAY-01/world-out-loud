@@ -194,6 +194,8 @@ class RtcManager:
                 "operator_name": self.operator_name,
                 "call": room.call.snapshot(),
                 "phone": self._phone_summary(room),
+                # a helper who opens the page late sees the shared position at once (never sent to the phone)
+                "location": room.location if role != "phone" else None,
             }
         )
         await self._broadcast_presence(room)
