@@ -453,6 +453,47 @@ VoiceCommand? parseCommand(String transcript) {
   return null;
 }
 
+/// The answer to an incoming call, said naturally ("yes", "OK accept", "not now", "oui", "non merci").
+///
+/// Only used while the phone rings, so it can be far more forgiving than [parseCommand]: Whisper often hears a
+/// lone "accept" as "except" or "accepted". An utterance naming both choices ("accept or decline", e.g. the
+/// app's own prompt) is not an answer.
+VoiceCommand? parseCallReply(String transcript) {
+  final t = normalizeSpeech(transcript).replaceAll("'", ' ');
+  if (t.isEmpty) return null;
+  final w = t.split(' ').toSet();
+  bool word(Set<String> s) => w.any(s.contains);
+  bool phrase(List<String> ps) => ps.any((p) => RegExp('(^| )(?:$p)( |\$)').hasMatch(t));
+  final accept =
+      word({
+        'accept', 'accepted', 'accepting', 'except', 'answer', 'answered', //
+        'accepte', 'accepter', 'acceptez', 'reponds', 'repondre', 'decroche', 'decrocher',
+      }) ||
+      phrase(['pick (it )?up', 'take (it|the call)', 'go ahead', 'put (him|her|them) through', 'vas y', 'allez y']);
+  final decline =
+      word({
+        'decline',
+        'declined',
+        'reject',
+        'rejected',
+        'refuse',
+        'refused',
+        'refuser',
+        'refusez',
+        'ignore',
+        'later',
+      }) ||
+      phrase(['not now', 'plus tard', 'pas maintenant', 'hang up', 'raccroche(r)?', 'no thanks', 'non merci']);
+  if (accept != decline) return accept ? VoiceCommand.acceptCall : VoiceCommand.declineCall;
+  if (accept && decline) return null;
+  final yes =
+      word({'yes', 'yeah', 'yep', 'yup', 'ok', 'okay', 'sure', 'oui', 'ouais'}) ||
+      phrase(['d accord', 'of course', 'bien sur', 'all right', 'alright']);
+  final no = word({'no', 'nope', 'nah', 'non'});
+  if (yes != no) return yes ? VoiceCommand.acceptCall : VoiceCommand.declineCall;
+  return null;
+}
+
 /// Words a screen reader adds when it reads a control ("Pause listening, button, double tap to activate").
 const _screenReaderWords = {
   'button', 'double', 'tap', 'activate', 'heading', 'selected', 'switch', 'checked', 'unchecked', //

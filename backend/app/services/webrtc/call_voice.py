@@ -95,16 +95,18 @@ _FILLER = r"(please|ok|okay|now|the|s il te plait|s il vous plait|stp|maintenant
 _RULES = {
     "end": r"(end|stop|finish|close) (the )?call|hang up|hangup|raccroche(r)?|termine(r)? l appel|fin de l appel|"
     r"arrete(r)? l appel",
-    "mute": r"mute( me| my (mic|microphone))?|turn off my (mic|microphone)|coupe(r)? (mon |le )?micro|"
-    r"micro coupe|mets? (moi )?en sourdine",
-    "unmute": r"unmute( me| my (mic|microphone))?|turn on my (mic|microphone)|reactive(r)? (mon |le )?micro|"
-    r"remets? (mon |le )?micro|enleve(r)? la sourdine",
+    # Whisper writes a lone "mute" as "muted" / "mute it" / "mute the call" (live test 2026-11-16)
+    "mute": r"mute(d)?( me| it| call| my (mic|microphone)| (mic|microphone))?|turn off my (mic|microphone)|"
+    r"coupe(r)? (mon |le )?micro|micro coupe|mets? (moi )?en sourdine|sourdine",
+    "unmute": r"un ?mute(d)?( me| it| call| my (mic|microphone)| (mic|microphone))?|"
+    r"turn on my (mic|microphone)|reactive(r)? (mon |le )?micro|remets? (mon |le )?micro|enleve(r)? la sourdine",
 }
 
 
 def parse_call_command(text: str) -> str | None:
     t = f" {normalize(text)} "
-    t = re.sub(rf" {_FILLER}(?= )", " ", t).strip()
+    t = re.sub(rf" {_FILLER}(?= )", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()  # removed fillers leave double spaces ("end  call" never matched)
     for cmd, pat in _RULES.items():
         if re.fullmatch(f"(?:{pat})", t):
             return cmd

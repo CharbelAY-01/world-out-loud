@@ -548,13 +548,15 @@ class RtcManager:
         """The blind user cannot see End call / Mute: "end call", "mute", "unmute" spoken during the call."""
         assert self.call_asr is not None
         try:
-            text = await asyncio.to_thread(self.call_asr, wav, room.obstacle_lang)
+            # EN or FR, whichever the user speaks (falls back to the session language)
+            text = await asyncio.to_thread(self.call_asr, wav, f"auto:{room.obstacle_lang}")
         except Exception:
             logger.exception("call voice command transcription failed")
             return
         cmd = parse_call_command(text)
         if cmd is None or not room.call.active or room.phone is not p:
             return
+        logger.info("call voice command %r in session %s", cmd, room.session_id)
         if cmd == "end":
             room.call.end("phone")
             await self._call_changed(room)
@@ -594,8 +596,10 @@ class RtcManager:
             else:
                 room.call.end(p.role)
         except CallError as exc:
+            logger.info("call %s by %s refused: %s", kind, p.role, exc)
             await p.send({"type": "error", "code": "call_not_allowed", "message": str(exc)})
             return
+        logger.info("call %s by %s -> %s (session %s)", kind, p.role, room.call.state, room.session_id)
         await self._call_changed(room)
 
     async def _call_changed(self, room: Room) -> None:

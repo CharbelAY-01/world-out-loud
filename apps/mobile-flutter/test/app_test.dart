@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -24,6 +25,9 @@ class FakeServer {
   String heard = 'What does the sign say?';
   bool noiseOnly = false;
   String heardLang = 'en';
+
+  /// When set, answers to questions wait for it (an answer "still being prepared").
+  Completer<void>? askGate;
 
   /// States returned by successive walking questions ("Can I pass?"), for keep-checking tests.
   List<String> navStates = ['open'];
@@ -57,6 +61,7 @@ class FakeServer {
       );
     }
     if (p == '/api/v1/questions' && req.method == 'POST') {
+      await askGate?.future;
       final b = jsonDecode(req.body) as Map;
       final fr = b['language'] == 'fr';
       if ('${b['text']}'.toLowerCase().contains('pass')) {
@@ -128,6 +133,7 @@ class Harness {
     thinkingCueAfter: const Duration(minutes: 5),
     guideInterval: const Duration(milliseconds: 80),
     guideDuration: const Duration(seconds: 3),
+    callPromptEvery: Duration.zero,
   );
 }
 
@@ -624,6 +630,71 @@ void main() {
     expect(h.media.peer.micAttached, isFalse);
     expect(h.speaker.spoken, contains('The call has ended.'));
     expect(h.state.voice, VoicePhase.listening);
+  });
+
+  testWidgets('a command said while an answer is still being prepared is heard, and wins', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    final gate = h.server.askGate = Completer<void>();
+    h.server.heard = 'What does the sign say?';
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.server.questions.isNotEmpty && h.state.voice == VoicePhase.thinking, what: 'thinking');
+    });
+    // ordinary talk nearby while it thinks: transcribed, but not a second question
+    h.server.heard = 'Spider-Man, hey Spider-Man.';
+    var before = h.server.transcribes.length;
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.server.transcribes.length > before, what: 'background talk checked');
+      await pump();
+    });
+    expect(h.server.questions, hasLength(1));
+    expect(h.state.voice, VoicePhase.thinking);
+    // a command while it thinks: done at once, the pending answer is dropped
+    h.server.heard = 'Where am I?';
+    before = h.server.transcribes.length;
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.speaker.spoken.any((s) => s.startsWith('You are near')), what: 'command done');
+    });
+    gate.complete();
+    await act(tester, pump);
+    expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')), reason: 'the stale answer is not spoken');
+    expect(h.server.questions, hasLength(1));
+  });
+
+  testWidgets('incoming call: stops a pending answer; "yes" accepts; other talk is never sent to the AI', (
+    tester,
+  ) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    final gate = h.server.askGate = Completer<void>();
+    h.server.heard = 'What does the sign say?';
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.state.voice == VoicePhase.thinking, what: 'thinking');
+      await h.channel.receive(callState('ringing', 'operator'));
+      await until(() => h.speaker.spoken.any((s) => s.contains('wants to talk')), what: 'call announced');
+    });
+    expect(h.state.voice, isNot(VoicePhase.thinking), reason: 'the call comes first');
+    gate.complete();
+    await speak(tester, h, 'Spider-Man, hey Spider-Man.');
+    expect(h.server.questions, hasLength(1), reason: 'nothing said while it rings goes to the AI');
+    expect(h.channel.ofType('call_accept'), isEmpty);
+    expect(h.speaker.spoken.last, 'Your helper is calling. Say accept, or decline.');
+    expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')));
+    await speak(tester, h, 'Yes.');
+    expect(h.channel.ofType('call_accept'), hasLength(1));
+  });
+
+  testWidgets('incoming call: "not now" declines', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await tester.runAsync(() => h.channel.receive(callState('ringing', 'operator')));
+    await tester.pumpAndSettle();
+    await speak(tester, h, 'Not now.');
+    expect(h.channel.ofType('call_decline'), hasLength(1));
   });
 
   testWidgets('missed call: dialog closes and the user is told', (tester) async {

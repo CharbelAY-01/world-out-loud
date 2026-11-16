@@ -184,4 +184,36 @@ void main() {
       expect(isSelfEcho('Is the door open?', ['Pause listening', 'Repeat', 'Stop assistance']), isFalse);
     });
   });
+
+  group('answering an incoming call', () {
+    const accept = VoiceCommand.acceptCall, decline = VoiceCommand.declineCall;
+    final cases = <String, VoiceCommand?>{
+      'Accept.': accept,
+      'Except.': accept, // Whisper's usual mishearing of a lone "accept"
+      'Accepted.': accept,
+      'Yes.': accept,
+      'Yeah, sure.': accept,
+      'OK, answer it.': accept,
+      'Pick it up.': accept,
+      'Oui.': accept,
+      "D'accord.": accept,
+      'Accepte.': accept,
+      'Decline.': decline,
+      'Reject.': decline,
+      'No.': decline,
+      'Not now.': decline,
+      'Later.': decline,
+      'Non merci.': decline,
+      'Refuse.': decline,
+      'Plus tard.': decline,
+      'Accept or decline.': null, // the app's own prompt, or undecided
+      'Yes, no.': null,
+      'Spider-Man, hey Spider-Man.': null,
+      "I don't know.": null,
+      '': null,
+    };
+    for (final e in cases.entries) {
+      test('"${e.key}" -> ${e.value?.name}', () => expect(parseCallReply(e.key), e.value));
+    }
+  });
 }

@@ -56,6 +56,7 @@ class AppState extends ChangeNotifier {
     this.obstacleRepeatGap = const Duration(milliseconds: 2500),
     this.guideInterval = const Duration(seconds: 4),
     this.guideDuration = const Duration(seconds: 60),
+    this.callPromptEvery = const Duration(seconds: 6),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -71,6 +72,9 @@ class AppState extends ChangeNotifier {
   final Future<void> Function(Haptic kind)? haptic;
   final VadConfig vadConfig;
   final Duration echoTail, thinkingCueAfter, obstacleRepeatGap, guideInterval, guideDuration;
+
+  /// While the phone rings, an unclear reply re-prompts "say accept or decline" at most this often.
+  final Duration callPromptEvery;
   final DateTime Function() _clock;
 
   // ------------------------------------------------------------------------ persisted
@@ -112,6 +116,8 @@ class AppState extends ChangeNotifier {
   bool _userPaused = false;
   bool _speaking = false;
   DateTime _deafUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _commandCheck = false; // one "is this a command?" check at a time while an answer is in progress
+  DateTime _lastCallPrompt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastObstacleAt = DateTime.fromMillisecondsSinceEpoch(0);
   final List<(DateTime, String)> _recentlySaid = [];
   Timer? _thinkingCue;
@@ -134,6 +140,9 @@ class AppState extends ChangeNotifier {
   bool get paired => token != null && token!.isNotEmpty;
   bool get assistanceOn => rtc != null && rtc!.state != RtcState.stopped && rtc!.state != RtcState.failed;
   bool get inCall => rtc != null && rtc!.call.phase == CallPhase.active;
+
+  /// The helper is calling and the user has not answered yet.
+  bool get callRinging => rtc != null && rtc!.call.phase == CallPhase.ringing && rtc!.call.initiator == 'operator';
   bool get micOn => _micSub != null;
   Api get api => apiFactory(server, token);
 
@@ -369,7 +378,12 @@ class AppState extends ChangeNotifier {
         unawaited(keepAwake?.call(false));
         unawaited(sensors?.stop()); // battery: no sensors while assistance is down
       case CallChanged(:final prev, :final next):
-        _announceCall(prev, next);
+        if (next.phase == CallPhase.ringing && next.initiator == 'operator' && prev.phase != CallPhase.ringing) {
+          // stop the assistant first, THEN announce the call (so stopping cannot cut the announcement)
+          unawaited(_interruptForCall().then((_) => _announceCall(prev, next)));
+        } else {
+          _announceCall(prev, next);
+        }
         if (next.phase == CallPhase.active) {
           _setVoice(VoicePhase.inCall);
         } else if (next.phase == CallPhase.idle && prev.phase == CallPhase.active) {
@@ -537,7 +551,9 @@ class AppState extends ChangeNotifier {
   }
 
   void _onPcm(Uint8List bytes) {
-    if (_busy || _speaking || speaker.speaking || _clock().isBefore(_deafUntil)) {
+    // Still listening while an answer is being prepared, so a command ("stop", "accept") is never lost;
+    // deaf only while the app itself talks (and just after), so it never answers its own voice.
+    if (_speaking || speaker.speaking || _clock().isBefore(_deafUntil)) {
       if (_vad.inSpeech) _vad.reset();
       return;
     }
@@ -550,7 +566,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _onUtterance(Uint8List pcm) async {
-    if (_busy || sessionId == null) return;
+    if (sessionId == null) return;
+    if (_busy) return _commandWhileBusy(pcm);
     _busy = true;
     final seq = ++_utteranceSeq;
     _setVoice(VoicePhase.thinking);
@@ -566,7 +583,11 @@ class AppState extends ChangeNotifier {
       }
       lastHeard = text;
       await _followLanguage(tr, text);
-      final cmd = parseCommand(text);
+      final cmd = callRinging ? (parseCallReply(text) ?? parseCommand(text)) : parseCommand(text);
+      if (cmd == null && callRinging) {
+        _promptCallReply(); // never sent to the AI while the phone rings
+        return;
+      }
       if (guiding &&
           !const {
             VoiceCommand.repeat,
@@ -598,6 +619,52 @@ class AppState extends ChangeNotifier {
         }
       }
     }
+  }
+
+  /// Heard while an answer is still being prepared: only a command counts (it wins over the pending answer);
+  /// ordinary talk is dropped, as before.
+  Future<void> _commandWhileBusy(Uint8List pcm) async {
+    if (_commandCheck) return;
+    _commandCheck = true;
+    try {
+      final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), 'auto:${lang.code}');
+      final text = tr.text.trim();
+      if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
+        return;
+      }
+      final cmd = callRinging ? (parseCallReply(text) ?? parseCommand(text)) : parseCommand(text);
+      if (cmd == null || !_busy) return;
+      ++_utteranceSeq; // the pending answer is dropped
+      _busy = false;
+      _thinkingCue?.cancel();
+      _vad.reset();
+      lastHeard = text;
+      if (voice == VoicePhase.thinking) _setVoice(_restingPhase());
+      await _command(cmd);
+    } on ApiException {
+      // a missed command check is retried by the user; the pending answer is unaffected
+    } finally {
+      _commandCheck = false;
+    }
+  }
+
+  /// The helper is calling: stop talking / thinking / guiding so the user can answer at once.
+  Future<void> _interruptForCall() async {
+    ++_utteranceSeq;
+    _busy = false;
+    _thinkingCue?.cancel();
+    _stopGuiding();
+    _vad.reset();
+    _lastCallPrompt = _clock();
+    if (voice == VoicePhase.thinking) _setVoice(_restingPhase()); // the cancelled answer no longer resets it
+    if (_speaking || speaker.speaking) await stopSpeaking();
+  }
+
+  void _promptCallReply() {
+    final now = _clock();
+    if (now.difference(_lastCallPrompt) < callPromptEvery) return;
+    _lastCallPrompt = now;
+    unawaited(_say(t('call.sayAcceptDecline')));
   }
 
   Future<void> _ask(String question, int seq, {double? asrMs, String? asrModel}) async {
