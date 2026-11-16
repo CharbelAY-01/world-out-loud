@@ -52,7 +52,14 @@ export function PhoneMap({ loc }: { loc: PhoneLocation }) {
       [loc.lat, loc.lon],
       17,
     );
-    L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(m);
+    L.tileLayer(TILES, {
+      maxZoom: 19,
+      attribution: ATTRIBUTION,
+      // The dashboard sends no Referer (Referrer-Policy: no-referrer), but OSM's tile policy requires one
+      // from web apps and answers "Access blocked" without it. Tiles alone send the origin only
+      // (https://host:port/), never the page path or session id.
+      referrerPolicy: "strict-origin",
+    }).addTo(m);
     const acc = L.circle([loc.lat, loc.lon], {
       radius: loc.acc_m ?? 0,
       color: AMBER,
