@@ -710,8 +710,10 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 
 /** Shared only when the phone user turned location sharing on (or said "emergency"). */
-function LocationCard({ loc }: { loc: PhoneLocation }) {
+export function LocationCard({ loc }: { loc: PhoneLocation }) {
   const map = `https://www.openstreetmap.org/?mlat=${loc.lat}&mlon=${loc.lon}#map=18/${loc.lat}/${loc.lon}`;
+  // Google's documented Maps URL: no API key, no billing account; opens Google Maps (app or web) at the pin
+  const google = `https://www.google.com/maps/search/?api=1&query=${loc.lat},${loc.lon}`;
   const dir = loc.heading === null ? null : COMPASS[Math.round(loc.heading / 45) % 8];
   const ageS = Math.max(0, (Date.now() - new Date(loc.time).getTime()) / 1000);
   return (
@@ -740,6 +742,14 @@ function LocationCard({ loc }: { loc: PhoneLocation }) {
       <div className="mt-2">
         <PhoneMap loc={loc} />
       </div>
+      <a
+        href={google}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-2 inline-flex min-h-11 items-center rounded-lg border px-3 font-medium"
+      >
+        Open in Google Maps
+      </a>
     </section>
   );
 }

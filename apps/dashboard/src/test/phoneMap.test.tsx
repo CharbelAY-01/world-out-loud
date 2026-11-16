@@ -7,6 +7,7 @@ vi.hoisted(() => {
   proto.createSVGRect ??= () => ({ x: 0, y: 0, width: 0, height: 0 });
 });
 import { PhoneMap } from "../components/PhoneMap";
+import { LocationCard } from "../components/WebRtcLive";
 import type { PhoneLocation } from "../lib/rtc";
 
 const at = (lat: number, lon: number, heading: number | null = 90): PhoneLocation => ({
@@ -38,5 +39,13 @@ describe("PhoneMap", () => {
     fireEvent.keyDown(document, { key: "ArrowRight", keyCode: 39 }); // Leaflet listens on document once focused
     fireEvent.click(screen.getByRole("button", { name: /re-centre on the user/i }));
     expect(screen.queryByRole("button", { name: /re-centre/i })).toBeNull();
+  });
+
+  it("location card links the same position to Google Maps (keyless Maps URL) and OpenStreetMap", () => {
+    render(<LocationCard loc={at(33.86171, 35.52281)} />);
+    expect(screen.getByRole("link", { name: "Open in Google Maps" }).getAttribute("href")).toBe(
+      "https://www.google.com/maps/search/?api=1&query=33.86171,35.52281",
+    );
+    expect(screen.getByRole("link", { name: "Open in OpenStreetMap" }).getAttribute("href")).toContain("mlat=33.86171");
   });
 });
