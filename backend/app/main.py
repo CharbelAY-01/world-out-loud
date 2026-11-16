@@ -134,6 +134,7 @@ def build_state(s: Settings) -> AppState:
         analysis_fps=s.analysis_fps,
         max_viewers=s.rtc_max_viewers,
         viewer_fps=s.rtc_viewer_fps,
+        blur_faces=s.blur_faces_in_live_view,
         ring_timeout_s=s.rtc_ring_timeout_s,
         operator_name=s.operator_name,
         on_frame=on_rtc_frame,

@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     retention_hours: float = 24.0
     retention_sweep_seconds: int = 300
     blur_faces_in_stored_frames: bool = True
+    blur_faces_in_live_view: bool = True  # the helper's live video (dashboard) is blurred too
     keep_original_frames: bool = True
 
     # --- streaming ---

@@ -27,6 +27,7 @@ CORE_MODELS = {
     "sentence-transformers/clip-ViT-B-32-multilingual-v1": ("Apache-2.0", "multilingual text->CLIP space"),
     "Systran/faster-whisper-base": ("MIT", "speech recognition (base)"),
     "Systran/faster-whisper-small": ("MIT", "speech recognition (small)"),
+    "opencv/face_detection_yunet": ("MIT", "face detection for BLURRING only (privacy; no recognition)"),
 }
 VLM_SMALL = {"HuggingFaceTB/SmolVLM-256M-Instruct": ("Apache-2.0", "small CPU-feasible VLM")}
 VLM_LARGE = {
