@@ -384,6 +384,7 @@ class AppState extends ChangeNotifier {
         unawaited(keepAwake?.call(false));
         unawaited(sensors?.stop()); // battery: no sensors while assistance is down
       case CallChanged(:final prev, :final next):
+        if (next.phase != prev.phase) _callActiveAt = _clock(); // the call button just changed under the finger
         if (next.phase == CallPhase.ringing && next.initiator == 'operator' && prev.phase != CallPhase.ringing) {
           // stop the assistant first, THEN announce the call (so stopping cannot cut the announcement)
           unawaited(_interruptForCall().then((_) => _announceCall(prev, next)));
@@ -391,7 +392,6 @@ class AppState extends ChangeNotifier {
           _announceCall(prev, next);
         }
         if (next.phase == CallPhase.active) {
-          if (prev.phase != CallPhase.active) _callActiveAt = _clock();
           _setVoice(VoicePhase.inCall);
         } else if (next.phase == CallPhase.idle && prev.phase == CallPhase.active) {
           // the call microphone is released first, then hands-free listening comes back
@@ -999,11 +999,12 @@ class AppState extends ChangeNotifier {
   void declineCall() => rtc?.declineCall();
   void endCall() => rtc?.endCall();
 
-  /// The "End call" BUTTON. It appears where "Accept" was, so a second tap meant for Accept (nothing seemed to
-  /// happen yet) would hang up at once: taps in the first [endTapGuard] after connecting are ignored.
+  /// The "End call" / "Cancel" BUTTON. It appears where "Accept" / "Call helper" was, so a second tap meant for
+  /// that button (nothing seemed to happen yet) would hang up at once: taps in the first [endTapGuard] after the
+  /// call changed state are ignored.
   /// Saying "end the call" always works.
   void endCallButton() {
-    if (rtc?.call.phase == CallPhase.active && _clock().difference(_callActiveAt) < endTapGuard) return;
+    if (rtc?.call.phase != CallPhase.idle && _clock().difference(_callActiveAt) < endTapGuard) return;
     endCall();
   }
 
