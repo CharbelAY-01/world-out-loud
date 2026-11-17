@@ -10,6 +10,7 @@ import 'dart:typed_data';
 
 import 'package:record/record.dart';
 
+import 'audio_route.dart';
 import 'l10n.dart';
 
 // ---------------------------------------------------------------------------------------------- VAD
@@ -239,7 +240,7 @@ class RecordMicStream implements MicStream {
   @override
   Future<Stream<Uint8List>> start() async {
     final r = _rec ??= AudioRecorder();
-    return r.startStream(
+    final stream = await r.startStream(
       const RecordConfig(
         encoder: AudioEncoder.pcm16bits,
         sampleRate: 16000,
@@ -256,6 +257,9 @@ class RecordMicStream implements MicStream {
         ),
       ),
     );
+    // this microphone mode switches Android to call mode (earpiece): keep answers on the loudspeaker
+    await routeToLoudspeaker();
+    return stream;
   }
 
   @override

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:web_socket_channel/io.dart';
 
+import '../audio_route.dart';
 import 'rtc_controller.dart';
 
 /// Camera constraints: back camera, 720p at up to 15 fps, NO audio (ambient sound is never streamed).
@@ -78,6 +79,8 @@ class WebRtcMediaEngine implements MediaEngine {
     } catch (_) {
       // not supported on this device: earpiece / default route stays
     }
+    // the plugin's own switch is ignored on some phones (Samsung, Android 12+): ask Android directly
+    if (on) await routeToLoudspeaker();
   }
 }
 

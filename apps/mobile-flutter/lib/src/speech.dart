@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_tts/flutter_tts.dart';
 
+import 'audio_route.dart';
 import 'l10n.dart';
 
 /// Text-to-speech with the phone's own engine (Android: Google TTS / Samsung TTS; iOS: AVSpeechSynthesizer).
@@ -52,6 +53,7 @@ class TtsSpeaker implements Speaker {
   Future<void> speak(String text, Lang lang, {double rate = 0.5}) async {
     if (text.trim().isEmpty) return;
     await _tts.stop();
+    await routeToLoudspeaker(); // never the earpiece (the microphone's call mode would pick it)
     await _tts.setLanguage(lang.ttsLocale);
     await _tts.setSpeechRate(rate);
     await _tts.speak(text);

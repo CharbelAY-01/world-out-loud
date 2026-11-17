@@ -1,6 +1,8 @@
 package org.worldoutloud.world_out_loud
 
 import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.hardware.camera2.CameraCharacteristics
@@ -46,6 +48,43 @@ class MainActivity : FlutterActivity() {
                     "tof" to tof,
                 )
             )
+        }
+        // the echo-cancelling microphone puts Android in call mode, which plays sound through the EARPIECE:
+        // ask for the loudspeaker (or a headset the user plugged in / paired) instead
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/audio").setMethodCallHandler { call, result ->
+            if (call.method != "speaker") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val devices = am.availableCommunicationDevices
+                    val order = listOf(
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET to "headset",
+                        AudioDeviceInfo.TYPE_WIRED_HEADPHONES to "headset",
+                        AudioDeviceInfo.TYPE_USB_HEADSET to "headset",
+                        AudioDeviceInfo.TYPE_BLE_HEADSET to "bluetooth",
+                        AudioDeviceInfo.TYPE_BLUETOOTH_SCO to "bluetooth",
+                        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER to "speaker",
+                    )
+                    var chosen: String? = null
+                    for ((type, name) in order) {
+                        val d = devices.firstOrNull { it.type == type } ?: continue
+                        if (am.setCommunicationDevice(d)) {
+                            chosen = name
+                            break
+                        }
+                    }
+                    result.success(chosen)
+                } else {
+                    @Suppress("DEPRECATION")
+                    if (!am.isWiredHeadsetOn && !am.isBluetoothScoOn) am.isSpeakerphoneOn = true
+                    result.success("speaker")
+                }
+            } catch (e: Exception) {
+                result.success(null)
+            }
         }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/vibrate").setMethodCallHandler { call, result ->
             if (call.method != "pattern") {
