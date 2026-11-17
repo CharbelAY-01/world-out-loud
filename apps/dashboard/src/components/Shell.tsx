@@ -22,6 +22,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { useEvents } from "../lib/events";
+import { installSoundUnlock, useRinger } from "../lib/ringer";
 import { useHealth, useModels, useOnline } from "../lib/hooks";
 import { FrameDrawerHost } from "./FrameDrawer";
 import { Btn } from "./ui";
@@ -136,6 +137,9 @@ export function IncomingCallBanner() {
   const { calls } = useEvents();
   const loc = useLocation();
   const here = loc.pathname.startsWith("/live") ? new URLSearchParams(loc.search).get("session") : undefined;
+  const anyRinging = Object.values(calls).some((c) => c.state === "ringing" && c.initiator === "phone");
+  useEffect(installSoundUnlock, []);
+  useRinger(anyRinging); // audible on every page, including the session's own live view
   const ringing = Object.values(calls).filter((c) => c.state === "ringing" && c.initiator === "phone" && c.session_id !== here);
   if (!ringing.length) return null;
   const c = ringing[0]!;
@@ -143,8 +147,14 @@ export function IncomingCallBanner() {
     <div role="alert" className="flex flex-wrap items-center gap-3 border-b-2 border-accent bg-info-bg px-6 py-2.5 text-sm text-text">
       <PhoneIncoming aria-hidden="true" className="h-4 w-4 motion-safe:animate-pulse" />
       <span className="flex-1">
-        <strong className="font-semibold">A user asks to speak to you.</strong> Open the session&apos;s live view to accept or decline.
+        <strong className="font-semibold">A user asks to speak to you.</strong> Answer now, or open the live view to decide.
       </span>
+      <Link
+        to={`/live?session=${c.session_id}&answer=1`}
+        className="rounded-md bg-accent px-3 py-1.5 font-semibold text-on-accent"
+      >
+        Answer
+      </Link>
       <Link to={`/live?session=${c.session_id}`} className="font-semibold text-accent-text underline">
         Open call
       </Link>

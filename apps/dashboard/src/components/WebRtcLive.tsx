@@ -268,33 +268,6 @@ export function LevelMeter({ label, value, hint }: { label: string; value: numbe
 }
 
 /** Short two-tone chime for an incoming call. Best effort: silently skipped when audio is not allowed yet. */
-export function playChime() {
-  try {
-    const AC =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AC) return;
-    const ctx = new AC();
-    if (ctx.state !== "running") {
-      void ctx.close();
-      return;
-    }
-    const g = ctx.createGain();
-    g.gain.value = 0.08;
-    g.connect(ctx.destination);
-    [660, 880].forEach((hz, i) => {
-      const o = ctx.createOscillator();
-      o.frequency.value = hz;
-      o.connect(g);
-      o.start(ctx.currentTime + i * 0.18);
-      o.stop(ctx.currentTime + i * 0.18 + 0.15);
-    });
-    setTimeout(() => void ctx.close(), 800);
-  } catch {
-    /* chime is optional; the visual + screen-reader alert is the real signal */
-  }
-}
-
 function useTicker(active: boolean, ms: number) {
   const [, setN] = useState(0);
   useEffect(() => {
@@ -368,7 +341,6 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
     prev.current = call.state;
     if (incoming && !prevIncoming.current) {
       setAssertive("Incoming call: the user asks to speak to you. Accept or decline.");
-      playChime();
       setTimeout(() => acceptRef.current?.focus(), 0);
       setLastEnded(null);
     }
@@ -445,6 +417,18 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
       setBusy(false);
     }
   };
+
+  // "Answer" on the app-wide banner: that click is the helper's consent, accept as soon as this view is connected
+  const autoAnswered = useRef(false);
+  useEffect(() => {
+    if (autoAnswered.current || !incoming || snap.signaling !== "open") return;
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("answer") !== "1") return;
+    autoAnswered.current = true;
+    q.delete("answer");
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${q.toString()}`);
+    void onAccept();
+  });
 
   const micErr = snap.mic.error;
   const err = snap.error && snap.error.code !== "signal_closed" ? snap.error : null;
