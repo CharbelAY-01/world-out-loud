@@ -341,7 +341,7 @@ VoiceCommand? parseCommand(String transcript) {
   ]) {
     t = t.replaceAll(' $filler ', ' ');
   }
-  t = t.trim();
+  t = t.trim().replaceFirst(RegExp(r'^(hey |ok |dis )?(assistant|assistante) '), '');
   if (t.isEmpty) return null;
   bool full(List<String> ps) => ps.any((p) => RegExp('^(?:$p)\$').hasMatch(t));
   const rules = <VoiceCommand, List<String>>{
@@ -373,8 +373,23 @@ VoiceCommand? parseCommand(String transcript) {
     ],
     VoiceCommand.declineCall: ['decline( the call)?', 'reject( the call)?', 'refuse(r)?( l\'appel)?'],
     VoiceCommand.callHelper: [
-      'call (my |a |the )?(helper|person|someone|somebody)',
-      'call for help',
+      // any "call / get / contact" + who helps: "call the assistant", "can you call my helper for me"
+      '(can you |could you |would you |will you |i want to |i would like to |i d like to |i need to |let me |go )?'
+          '(call|ring|phone|contact|get|reach|connect me (to|with)|put me through to) '
+          '(my |the |a |an |our |me |me a |me an |me my |me the )?'
+          '(assistant|assistance|helper|help|human helper|support|operator|guide|caregiver|carer|volunteer|agent|'
+          'person|real person|human|someone|somebody|family|friend)'
+          '( for me| now| right now| please)?',
+      'call for (help|assistance)',
+      'i need (a |my |the |an )?(helper|assistant|assistance|human|real person|person)',
+      'i need to (talk|speak) to (someone|somebody|a person|a human|my helper|my assistant|the assistant)',
+      '(tu peux |peux tu |pouvez vous |je veux |je voudrais )?'
+          '(appelle(r)?|appeler|contacte(r)?|joins|joindre) '
+          '(mon |ma |le |la |l\'|un |une )?'
+          '(assistant|assistante|aide|aidant|aidante|accompagnateur|accompagnatrice|operateur|operatrice|'
+          'personne|quelqu\'un|humain|famille|ami|amie)'
+          '( pour moi| maintenant)?',
+      'j\'ai besoin (d\'aide|d\'assistance|d\'une personne|de quelqu\'un|de mon aide|de mon assistant|d\'un humain)',
       'appelle(r)? (mon aide|une personne|quelqu\'un|de l\'aide|la personne qui m\'aide)',
       'appelle(r)?',
       'je veux parler a (une personne|quelqu\'un)',

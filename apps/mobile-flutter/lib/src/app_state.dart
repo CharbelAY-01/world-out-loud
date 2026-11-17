@@ -57,6 +57,7 @@ class AppState extends ChangeNotifier {
     this.guideInterval = const Duration(seconds: 4),
     this.guideDuration = const Duration(seconds: 60),
     this.callPromptEvery = const Duration(seconds: 6),
+    this.endTapGuard = const Duration(seconds: 2),
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -75,6 +76,7 @@ class AppState extends ChangeNotifier {
 
   /// While the phone rings, an unclear reply re-prompts "say accept or decline" at most this often.
   final Duration callPromptEvery;
+  final Duration endTapGuard;
   final DateTime Function() _clock;
 
   // ------------------------------------------------------------------------ persisted
@@ -121,6 +123,7 @@ class AppState extends ChangeNotifier {
   /// Sentences heard that were not meant for the assistant (a conversation nearby), ignored silently.
   int ignoredNotForMe = 0; // one "is this a command?" check at a time while an answer is in progress
   DateTime _lastCallPrompt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _callActiveAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastObstacleAt = DateTime.fromMillisecondsSinceEpoch(0);
   final List<(DateTime, String)> _recentlySaid = [];
   Timer? _thinkingCue;
@@ -388,6 +391,7 @@ class AppState extends ChangeNotifier {
           _announceCall(prev, next);
         }
         if (next.phase == CallPhase.active) {
+          if (prev.phase != CallPhase.active) _callActiveAt = _clock();
           _setVoice(VoicePhase.inCall);
         } else if (next.phase == CallPhase.idle && prev.phase == CallPhase.active) {
           // the call microphone is released first, then hands-free listening comes back
@@ -587,6 +591,9 @@ class AppState extends ChangeNotifier {
       lastHeard = text;
       await _followLanguage(tr, text);
       final cmd = callRinging ? (parseCallReply(text) ?? parseCommand(text)) : parseCommand(text);
+      if (callRinging) {
+        debugPrint('WOL call: reply heard (${text.split(' ').length} words) -> ${cmd?.name ?? 'not understood'}');
+      }
       if (cmd == null && callRinging) {
         _promptCallReply(); // never sent to the AI while the phone rings
         return;
@@ -991,6 +998,15 @@ class AppState extends ChangeNotifier {
   void acceptCall() => rtc?.acceptCall();
   void declineCall() => rtc?.declineCall();
   void endCall() => rtc?.endCall();
+
+  /// The "End call" BUTTON. It appears where "Accept" was, so a second tap meant for Accept (nothing seemed to
+  /// happen yet) would hang up at once: taps in the first [endTapGuard] after connecting are ignored.
+  /// Saying "end the call" always works.
+  void endCallButton() {
+    if (rtc?.call.phase == CallPhase.active && _clock().difference(_callActiveAt) < endTapGuard) return;
+    endCall();
+  }
+
   void toggleMute() => rtc?.setCallMuted(!(rtc?.userMuted ?? false));
 
   // ------------------------------------------------------------------------ settings & privacy

@@ -106,7 +106,8 @@ class FakeServer {
 }
 
 class Harness {
-  Harness({Map<String, String>? store}) : store = MemStore(store);
+  Harness({Map<String, String>? store, this.endTapGuard = Duration.zero}) : store = MemStore(store);
+  final Duration endTapGuard;
   final server = FakeServer();
   final MemStore store;
   final media = FakeMedia();
@@ -134,6 +135,7 @@ class Harness {
     guideInterval: const Duration(milliseconds: 80),
     guideDuration: const Duration(seconds: 3),
     callPromptEvery: Duration.zero,
+    endTapGuard: endTapGuard,
   );
 }
 
@@ -696,6 +698,29 @@ void main() {
     expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')));
     await speak(tester, h, 'Yes.');
     expect(h.channel.ofType('call_accept'), hasLength(1));
+  });
+
+  testWidgets('a second tap meant for "Accept" does not hang up the call it just answered', (tester) async {
+    final h = Harness(store: paired, endTapGuard: const Duration(seconds: 2));
+    await h.state.load();
+    await tester.pumpWidget(WorldOutLoudApp(state: h.state));
+    await tester.pumpAndSettle();
+    await startLive(tester, h);
+    await tester.runAsync(() => h.channel.receive(callState('ringing', 'operator')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Accept'));
+    await act(tester, () async {
+      await h.channel.receive(callState('active', 'operator'));
+      await pump();
+    });
+    expect(find.text('End call'), findsOneWidget);
+    await tester.tap(find.text('End call')); // the double tap lands on the new button
+    await tester.pump();
+    expect(h.channel.ofType('call_end'), isEmpty, reason: 'a tap right after connecting is ignored');
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 2100)));
+    await tester.tap(find.text('End call'));
+    await tester.pump();
+    expect(h.channel.ofType('call_end'), hasLength(1), reason: 'after the guard, End call works');
   });
 
   testWidgets('incoming call: "not now" declines', (tester) async {

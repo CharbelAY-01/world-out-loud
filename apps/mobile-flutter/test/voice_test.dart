@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:world_out_loud/src/speech.dart';
 import 'package:world_out_loud/src/voice.dart';
 
 import 'fakes.dart';
@@ -264,6 +265,42 @@ void main() {
     }
     for (final s in forMe) {
       test('answered: "$s"', () => expect(isForAssistant(s), isTrue));
+    }
+  });
+
+  test('the app never waits forever for its own voice: a time limit per sentence', () {
+    expect(TtsSpeaker.maxSpeakingTime('', 0.5), const Duration(seconds: 3));
+    final long = TtsSpeaker.maxSpeakingTime('x' * 100, 0.5);
+    expect(long, const Duration(milliseconds: 12000), reason: '3 s + 90 ms per character at the normal rate');
+    expect(TtsSpeaker.maxSpeakingTime('x' * 100, 1.0) < long, isTrue, reason: 'faster speech, shorter limit');
+    expect(TtsSpeaker.maxSpeakingTime('x' * 5000, 0.5), const Duration(seconds: 45));
+  });
+
+  test('calling the helper: any natural way of asking, in English and French', () {
+    for (final t in [
+      'Call the assistant.',
+      'Call my assistant',
+      'Can you call my helper for me?',
+      'Assistant, call my helper.',
+      'Please call someone.',
+      'Get me a person.',
+      'Contact my helper now.',
+      'Connect me to my helper.',
+      'I need assistance.',
+      'I need a human.',
+      'I need to talk to someone.',
+      'Call my family.',
+      'Appelle mon assistant.',
+      'Tu peux appeler mon aidant ?',
+      "Contacte quelqu'un.",
+      "J'ai besoin d'aide.",
+      "J'ai besoin de quelqu'un.",
+    ]) {
+      expect(parseCommand(t), VoiceCommand.callHelper, reason: t);
+    }
+    // questions for the AI are not calls
+    for (final t in ['What is in front of me?', 'Read the sign.', 'Is the assistant working?', 'Help.']) {
+      expect(parseCommand(t), isNot(VoiceCommand.callHelper), reason: t);
     }
   });
 }

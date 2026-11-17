@@ -915,7 +915,7 @@ class _CallPanel extends StatelessWidget {
                     danger: true,
                     icon: Icons.call_end,
                     label: l('call.end'),
-                    onPressed: state.endCall,
+                    onPressed: state.endCallButton,
                   ),
                 ),
               ],
