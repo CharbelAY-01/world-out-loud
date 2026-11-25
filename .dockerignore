@@ -1,0 +1,27 @@
+# Keep the build context small and free of secrets / personal data.
+.git
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/dist
+**/build
+**/e2e/.results
+**/e2e/screenshots
+apps/mobile-flutter
+notebooks
+datasets/speech_fixtures
+docs
+data
+.dev-*
+models
+# secrets: never baked into an image (the server certificate is mounted read-only at run time)
+.env
+.env.*
+!.env.example
+certs
+*.pem
+*.key

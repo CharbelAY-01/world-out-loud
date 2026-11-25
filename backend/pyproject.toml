@@ -36,6 +36,7 @@ ml = [
   "sentence-transformers==6.2.0",
   "easyocr==1.7.2",
   "faster-whisper==1.1.1",
+  "requests==2.34.2",  # imported by faster-whisper but not declared by it (found by the Docker build)
   "timm==1.0.15",
   "num2words==0.5.14",
 ]

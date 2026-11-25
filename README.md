@@ -113,6 +113,11 @@ the code → **Start assistance** → **Ask AI** / **Speak to a person**; on the
 Step-by-step (Android / iPhone trust, firewall, troubleshooting, cleanup):
 [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 
+### Docker (optional)
+`docker compose up -d --build`, then `https://localhost:8443/dashboard/`. One CPU container with the server,
+dashboard, mobile web app and models; the GPU vision model stays on Windows, and the native Android app's WebRTC
+video needs the native run. Details: [docs/setup/DOCKER.md](docs/setup/DOCKER.md).
+
 ## Tests and metrics
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\run_checks.ps1             # lint, types, all unit/integration tests, builds
