@@ -547,8 +547,11 @@ def test_phone_location_and_emergency_reach_the_helper_and_are_forgotten(live_se
         await phone.send(type="capabilities", gps=True, compass=True, barometer=False, gyro=True, tof=False)
         await phone.send(type="location", lat=33.8938, lon=35.5018, acc_m=8.0, heading=45.0)
         await phone.send(type="motion", walking=True, turning=False)
+        # wait for BOTH messages: "motion" is a separate message and may land just after "location" (CI race)
         await _until(
-            lambda: (get_state().rtc.status(ids["session"]).get("location") or {}).get("lat") == 33.8938, 5
+            lambda: (get_state().rtc.status(ids["session"]).get("location") or {}).get("lat") == 33.8938
+            and bool(get_state().rtc.status(ids["session"]).get("walking")),
+            5,
         )
         st = get_state().rtc.status(ids["session"])
         assert st["capabilities"]["compass"] and not st["capabilities"]["tof"] and st["walking"]
