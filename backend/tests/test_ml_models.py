@@ -13,7 +13,14 @@ import pytest
 from tests.conftest import ROOT, scene_image
 
 pytestmark = pytest.mark.ml
-os.environ.setdefault("HF_HUB_OFFLINE", "1")
+
+
+@pytest.fixture(autouse=True)
+def _offline_weights(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Real-model tests use the already downloaded weights only. Scoped to THIS module's tests: setting it at
+    import time leaked into the whole run, so on a fresh machine the YuNet face detector could not download
+    and the privacy tests fell back to Haar (CI, 2026-11-26)."""
+    monkeypatch.setenv("HF_HUB_OFFLINE", os.environ.get("HF_HUB_OFFLINE", "1"))
 
 
 @pytest.fixture(scope="module")
