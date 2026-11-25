@@ -24,6 +24,7 @@ dependencies = [
   "aiortc==1.15.0",
   "av==17.1.0",
   "websockets==17.3",
+  "huggingface_hub==2.3.0",  # pinned YuNet face detector download (privacy blur); without it the weaker Haar fallback runs
 ]
 
 [project.optional-dependencies]
