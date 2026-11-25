@@ -1,5 +1,7 @@
 # World Out Loud in Docker (CPU). Usage: docs/setup/DOCKER.md
 #   docker compose up -d --build        then open https://localhost:8443/dashboard/
+name: world-out-loud # shown under this name in Docker Desktop
+
 services:
   server:
     build: .

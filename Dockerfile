@@ -45,6 +45,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/wol-entrypoint && chmod +x /usr/local/bin/wo
 USER wol
 ENV WOL_DATA_DIR=/data \
     HF_HOME=/models \
+    EASYOCR_MODULE_PATH=/models/easyocr \
     WOL_ENV=demo \
     WOL_PORT=8443
 VOLUME ["/data", "/models"]

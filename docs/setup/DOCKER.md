@@ -15,6 +15,8 @@ docker compose logs -f server    # wait for "Application startup complete"
 docker compose down              # stop (data and models are kept in volumes)
 docker compose down -v           # stop AND delete all remembered data and downloaded models
 ```
+In Docker Desktop the app appears as **world-out-loud** (Containers tab): after the first `up`, it can be
+started and stopped from there (`docker compose stop` keeps the container; `down` removes it).
 Open `https://localhost:8443/dashboard/` (or `https://<laptop LAN IP>:8443/` from the phone). The admin
 password comes from `.env` (`WOL_ADMIN_PASSWORD`); without `.env` a random one is generated in the data
 volume: `docker compose exec server cat /data/ADMIN_PASSWORD.txt`.
@@ -23,7 +25,7 @@ volume: `docker compose exec server cat /data/ADMIN_PASSWORD.txt`.
 | Part | In the container | Notes |
 |---|---|---|
 | Server API, dashboard, mobile web app | yes | port 8443, HTTPS when the certificate is mounted |
-| OCR, detection, depth, Whisper, embeddings | yes, CPU | downloaded on first start into the `wol-models` volume |
+| OCR, detection, depth, Whisper, embeddings | yes, CPU | downloaded once into the `wol-models` volume (Hugging Face cache and EasyOCR models), kept when the container is recreated |
 | GPU vision model (Qwen3-VL, llama.cpp) | no, Windows host | start `scripts\windows\start-vlm-gpu.ps1`; the container calls `http://host.docker.internal:8090`. Without it, answers use the evidence-only mode |
 | Database, remembered frames, indices | yes | `wol-data` volume; retention and "Erase my session" work as usual |
 | Live video, mobile web app | yes | the HTTP streaming fallback works through the published port |
