@@ -42,7 +42,7 @@ export const NAV = [
 function Brand() {
   return (
     <div className="flex items-center gap-2.5 px-3">
-      <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-sm bg-primary text-on-primary">
+      <span aria-hidden="true" className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-text text-bg">
         <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
           <path d="M4 12h2M8 8v8M12 5v14M16 8v8M20 11v2" />
         </svg>
@@ -57,7 +57,7 @@ function Brand() {
 
 function NavList({ onNavigate }: { onNavigate?: () => void }) {
   return (
-    <ul className="space-y-0.5">
+    <ul className="space-y-1">
       {NAV.map((n) => (
         <li key={n.to}>
           <NavLink to={n.to} end={"end" in n ? n.end : false} className="nav-link" onClick={onNavigate}>
@@ -144,14 +144,14 @@ export function IncomingCallBanner() {
   if (!ringing.length) return null;
   const c = ringing[0]!;
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-3 border-b-2 border-accent bg-info-bg px-6 py-2.5 text-sm text-text">
+    <div role="alert" className="wol-fade flex flex-wrap items-center gap-3 border-b border-border bg-info-bg px-6 py-3 text-sm text-text md:px-10">
       <PhoneIncoming aria-hidden="true" className="h-4 w-4 motion-safe:animate-pulse" />
       <span className="flex-1">
         <strong className="font-semibold">A user asks to speak to you.</strong> Answer now, or open the live view to decide.
       </span>
       <Link
         to={`/live?session=${c.session_id}&answer=1`}
-        className="rounded-md bg-accent px-3 py-1.5 font-semibold text-on-accent"
+        className="rounded-full bg-accent px-4 py-1.5 font-semibold text-on-accent transition-transform duration-fast active:scale-[0.98]"
       >
         Answer
       </Link>
@@ -195,27 +195,27 @@ export function Shell() {
         Skip to main content
       </a>
       <LiveRegion message={announce} />
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-surface lg:flex">
-        <div className="py-4">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r border-border bg-bg lg:flex">
+        <div className="pb-6 pt-5">
           <Brand />
         </div>
         <nav aria-label="Main" className="flex-1 overflow-y-auto px-3">
           <NavList />
         </nav>
-        <div className="border-t border-border p-3 text-xs text-muted">
+        <div className="p-4 text-xs text-muted">
           <p>Assistive proof of concept. Not a mobility aid; never a safety guarantee.</p>
         </div>
       </aside>
 
       <div className="lg:pl-60">
-        <header className="sticky top-0 z-20 flex min-h-[56px] items-center gap-3 border-b border-border bg-surface/95 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-20 flex min-h-[56px] items-center gap-3 border-b border-border bg-header px-4 backdrop-blur-xl backdrop-saturate-150 md:px-8">
           <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
             <Dialog.Trigger asChild>
               <Btn variant="ghost" className="lg:hidden" aria-label="Open navigation menu" icon={<Menu aria-hidden="true" className="h-5 w-5" />} />
             </Dialog.Trigger>
             <Dialog.Portal>
-              <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 lg:hidden" />
-              <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-72 flex-col border-r border-border bg-surface py-4 shadow-2 focus:outline-none lg:hidden">
+              <Dialog.Overlay className="wol-fade fixed inset-0 z-40 bg-black/40 lg:hidden" />
+              <Dialog.Content className="wol-drawer fixed inset-y-0 left-0 z-50 flex w-72 flex-col bg-surface py-5 shadow-2 focus:outline-none lg:hidden">
                 <div className="flex items-center justify-between pr-3">
                   <Brand />
                   <Dialog.Close asChild>
@@ -243,8 +243,11 @@ export function Shell() {
         </header>
         <ConnectivityBanner />
         <IncomingCallBanner />
-        <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-6 focus:outline-none focus-visible:shadow-none md:px-8 md:py-8">
-          <Outlet />
+        <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-8 focus:outline-none focus-visible:shadow-none md:px-10 md:py-10">
+          {/* keyed by route: each page enters with the one product motion (fade + rise; none with reduced motion) */}
+          <div key={loc.pathname} className="wol-page">
+            <Outlet />
+          </div>
         </main>
       </div>
       <FrameDrawerHost />

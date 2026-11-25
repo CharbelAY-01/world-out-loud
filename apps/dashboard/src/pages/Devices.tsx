@@ -51,7 +51,7 @@ function Pairing() {
             {qr ? <img src={qr} alt={`QR code that opens ${link}`} width={180} height={180} className={expired ? "opacity-30" : ""} /> : <div className="h-[180px] w-[180px]" />}
           </div>
           <div className="min-w-0 space-y-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted">Pairing code</p>
+            <p className="text-sm font-semibold text-text">Pairing code</p>
             <p className={`font-mono text-[2.6rem] font-semibold leading-none tracking-[0.18em] ${expired ? "text-muted line-through" : ""}`} aria-label={`Pairing code ${code.code.split("").join(" ")}`}>
               {code.code}
             </p>

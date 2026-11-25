@@ -59,18 +59,18 @@ export function AnswerItem({ a }: { a: AnswerOut }) {
         <div className="grid gap-5 px-5 py-4 lg:grid-cols-[minmax(0,1fr)_280px]">
           <div className="min-w-0 space-y-3">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">Question</p>
+              <p className="text-sm font-semibold text-text">Question</p>
               <p className="mt-0.5 font-medium">“{a.question}”</p>
               {transcriptDiffers && <p className="mt-1 text-xs text-muted">Original transcript (before correction): “{a.transcript_original}”</p>}
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">Answer</p>
+              <p className="text-sm font-semibold text-text">Answer</p>
               <p className="mt-0.5 text-[15px] leading-relaxed">{a.text}</p>
               {a.spoken_text && a.spoken_text !== a.text && <p className="mt-1 text-xs text-muted">Spoken version: “{a.spoken_text}”</p>}
             </div>
             {a.reasons.length > 0 && (
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">Reasons</p>
+                <p className="text-sm font-semibold text-text">Reasons</p>
                 <ul className="mt-1 flex flex-wrap gap-1.5">
                   {a.reasons.map((r) => (
                     <li key={r} className="chip">
@@ -86,7 +86,7 @@ export function AnswerItem({ a }: { a: AnswerOut }) {
             </p>
           </div>
           <div className="space-y-3">
-            <p className="text-xs font-medium uppercase tracking-wide text-muted">Evidence {a.evidence.length > 0 && `· ${a.evidence.length}`}</p>
+            <p className="text-sm font-semibold text-text">Evidence {a.evidence.length > 0 && `· ${a.evidence.length}`}</p>
             {a.evidence.length === 0 ? (
               <p className="text-sm text-muted">{a.mode === "refusal" ? "Answered by policy; no frame used." : "No frames were used."}</p>
             ) : (

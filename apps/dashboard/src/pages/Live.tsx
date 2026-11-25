@@ -252,7 +252,7 @@ export function LivePage() {
                   </dl>
                   {rejectedTotal > 0 && (
                     <div>
-                      <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Rejection reasons</p>
+                      <p className="mb-2 text-sm font-semibold text-text">Rejection reasons</p>
                       <ul className="flex flex-wrap gap-1.5">
                         {Object.entries(rejected).map(([k, v]) => (
                           <li key={k} className="chip">

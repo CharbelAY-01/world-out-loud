@@ -59,7 +59,7 @@ export function HitCard({ hit, rank }: { hit: SearchHit; rank: number }) {
         </Btn>
       </div>
       <div>
-        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Why this frame</p>
+        <p className="mb-2 text-sm font-semibold text-text">Why this frame</p>
         {entries.length === 0 ? (
           <p className="text-sm text-muted">No score breakdown provided.</p>
         ) : (

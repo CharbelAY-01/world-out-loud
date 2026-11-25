@@ -198,7 +198,7 @@ export function RtcVideo({
       )}
       <div className="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-2">
         <div>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+          <h3 className="mb-2 text-sm font-semibold text-text">
             Received video (measured, getStats)
           </h3>
           <KeyValues
@@ -214,7 +214,7 @@ export function RtcVideo({
           />
         </div>
         <div>
-          <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Server (reported)</h3>
+          <h3 className="mb-2 text-sm font-semibold text-text">Server (reported)</h3>
           <KeyValues
             items={[
               [
@@ -568,7 +568,7 @@ export function CallPanel({ client, snap }: { client: OperatorRtc; snap: RtcSnap
           <div
             role="status"
             className={cx(
-              "flex items-center gap-2 rounded-md border-l-4 p-3 text-sm font-semibold",
+              "flex items-center gap-2 rounded-md p-3 text-sm font-semibold",
               snap.mic.muted ? "border-border-strong bg-surface-2" : "border-danger bg-danger-bg",
             )}
           >

@@ -3,12 +3,13 @@
  * Themes: light (default), dark (prefers-color-scheme or [data-theme=dark]), high contrast ([data-theme=hc]).
  */
 :root {
-  --wol-font-sans: "Inter", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
-  --wol-font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --wol-font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI Variable Text", "Segoe UI",
+    system-ui, Roboto, "Helvetica Neue", sans-serif;
+  --wol-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
 
-  --wol-radius-sm: 8px;
-  --wol-radius-md: 12px;
-  --wol-radius-lg: 18px;
+  --wol-radius-sm: 10px;
+  --wol-radius-md: 14px;
+  --wol-radius-lg: 20px;
   --wol-radius-pill: 999px;
 
   --wol-space-1: 4px;
@@ -22,91 +23,95 @@
   --wol-target-min: 48px; /* minimum touch target (>= WCAG 2.2 AA 24px; Material/Apple 44-48px) */
   --wol-target-primary: 88px; /* primary mobile actions (Ask / Start) */
 
-  --wol-dur-fast: 120ms;
-  --wol-dur-base: 200ms;
-  --wol-ease: cubic-bezier(0.2, 0, 0, 1);
+  --wol-dur-fast: 200ms; /* colour / opacity */
+  --wol-dur-base: 300ms; /* small moves */
+  --wol-dur-slow: 500ms; /* layout, page entrances */
+  --wol-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* light theme (default) */
-  --wol-bg: #f6f7f9;
+  /* light theme (default) — Apple-like neutrals, one blue accent; contrast in docs/ux/APPLE_REDESIGN.md */
+  --wol-bg: #f5f5f7;
   --wol-surface: #ffffff;
-  --wol-surface-2: #eef1f5;
-  --wol-text: #0e1a2b; /* 16.3:1 on bg */
-  --wol-text-muted: #4a5568; /* 7.0:1 on bg */
-  --wol-border: #d5dbe3; /* decorative only */
-  --wol-border-strong: #76839a; /* >= 3:1 for UI component boundaries */
-  --wol-primary: #12325c; /* navy, 12.8:1 on white */
-  --wol-on-primary: #ffffff;
-  --wol-accent: #f2b33d; /* signal amber: used as fill with ink text (9.4:1) */
-  --wol-on-accent: #0e1a2b;
-  --wol-accent-text: #8a5300; /* amber for text on light surfaces, 6.3:1 */
-  --wol-success: #1d6b3a;
-  --wol-warning: #8a5300;
-  --wol-danger: #b42318;
-  --wol-info: #12325c;
-  --wol-success-bg: #e6f4ea;
-  --wol-warning-bg: #fdf3e1;
-  --wol-danger-bg: #fdecea;
-  --wol-info-bg: #e8eef7;
-  --wol-focus: #f2b33d;
-  --wol-focus-ring: 0 0 0 3px var(--wol-surface), 0 0 0 6px #12325c;
-  --wol-shadow-1: 0 1px 2px rgb(14 26 43 / 0.06), 0 1px 3px rgb(14 26 43 / 0.08);
-  --wol-shadow-2: 0 4px 12px rgb(14 26 43 / 0.08), 0 2px 4px rgb(14 26 43 / 0.06);
+  --wol-surface-2: #ebebf0;
+  --wol-text: #1d1d1f; /* 15.5:1 on bg */
+  --wol-text-muted: #636366; /* 5.5:1 on bg, 6.0:1 on white, 5.0:1 on surface-2 */
+  --wol-border: #e3e3e8; /* decorative hairline */
+  --wol-border-strong: #86868b; /* 3.6:1, control boundaries */
+  --wol-primary: #0071e3;
+  --wol-on-primary: #ffffff; /* 4.7:1 */
+  --wol-accent: #0071e3;
+  --wol-on-accent: #ffffff;
+  --wol-accent-text: #0066cc; /* 5.6:1 */
+  --wol-success: #1a7f37;
+  --wol-warning: #a05a00;
+  --wol-danger: #d70015;
+  --wol-info: #0066cc;
+  --wol-success-bg: #e9f6ec;
+  --wol-warning-bg: #fff4e0;
+  --wol-danger-bg: #ffebec;
+  --wol-info-bg: #e8f1fc;
+  --wol-focus: #0071e3;
+  --wol-focus-ring: 0 0 0 2px var(--wol-surface), 0 0 0 5px #0071e3;
+  --wol-shadow-1: 0 1px 2px rgb(0 0 0 / 0.04), 0 2px 8px rgb(0 0 0 / 0.04);
+  --wol-shadow-2: 0 4px 12px rgb(0 0 0 / 0.06), 0 16px 40px rgb(0 0 0 / 0.1);
+  --wol-header: rgb(245 245 247 / 0.8);
   color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="hc"]) {
-    --wol-bg: #0a1422;
-    --wol-surface: #111f33;
-    --wol-surface-2: #172942;
-    --wol-text: #e8edf4; /* 15.7:1 */
-    --wol-text-muted: #a3b1c6; /* 7.6:1 on surface */
-    --wol-border: #22364f;
-    --wol-border-strong: #5b6b82; /* 3.05:1 */
-    --wol-primary: #f2b33d;
-    --wol-on-primary: #0e1a2b;
-    --wol-accent: #f2b33d;
-    --wol-on-accent: #0e1a2b;
-    --wol-accent-text: #f2b33d; /* 8.9:1 */
-    --wol-success: #5bd18b;
-    --wol-warning: #f2b33d;
-    --wol-danger: #ff8a80;
-    --wol-info: #8fb6ef;
-    --wol-success-bg: #0f2e20;
-    --wol-warning-bg: #33260b;
-    --wol-danger-bg: #3a1513;
-    --wol-info-bg: #13294a;
-    --wol-focus-ring: 0 0 0 3px var(--wol-surface), 0 0 0 6px #f2b33d;
-    --wol-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
-    --wol-shadow-2: 0 6px 16px rgb(0 0 0 / 0.45);
+    --wol-bg: #000000;
+    --wol-surface: #1c1c1e;
+    --wol-surface-2: #2c2c2e;
+    --wol-text: #f5f5f7; /* 19.3:1 */
+    --wol-text-muted: #a1a1a6; /* 6.6:1 on surface */
+    --wol-border: #38383a;
+    --wol-border-strong: #7c7c80; /* 4.1:1 */
+    --wol-primary: #0071e3;
+    --wol-on-primary: #ffffff;
+    --wol-accent: #0071e3;
+    --wol-on-accent: #ffffff;
+    --wol-accent-text: #2997ff; /* 5.6:1 */
+    --wol-success: #30d158;
+    --wol-warning: #ffd60a;
+    --wol-danger: #ff6961;
+    --wol-info: #64d2ff;
+    --wol-success-bg: #0f2a17;
+    --wol-warning-bg: #2e2600;
+    --wol-danger-bg: #3a1214;
+    --wol-info-bg: #0b2540;
+    --wol-focus-ring: 0 0 0 2px var(--wol-surface), 0 0 0 5px #2997ff;
+    --wol-shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
+    --wol-shadow-2: 0 8px 32px rgb(0 0 0 / 0.6);
+    --wol-header: rgb(0 0 0 / 0.72);
     color-scheme: dark;
   }
 }
 
 :root[data-theme="dark"] {
-  --wol-bg: #0a1422;
-  --wol-surface: #111f33;
-  --wol-surface-2: #172942;
-  --wol-text: #e8edf4;
-  --wol-text-muted: #a3b1c6;
-  --wol-border: #22364f;
-  --wol-border-strong: #5b6b82;
-  --wol-primary: #f2b33d;
-  --wol-on-primary: #0e1a2b;
-  --wol-accent: #f2b33d;
-  --wol-on-accent: #0e1a2b;
-  --wol-accent-text: #f2b33d;
-  --wol-success: #5bd18b;
-  --wol-warning: #f2b33d;
-  --wol-danger: #ff8a80;
-  --wol-info: #8fb6ef;
-  --wol-success-bg: #0f2e20;
-  --wol-warning-bg: #33260b;
-  --wol-danger-bg: #3a1513;
-  --wol-info-bg: #13294a;
-  --wol-focus-ring: 0 0 0 3px var(--wol-surface), 0 0 0 6px #f2b33d;
-  --wol-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
-  --wol-shadow-2: 0 6px 16px rgb(0 0 0 / 0.45);
+  --wol-bg: #000000;
+  --wol-surface: #1c1c1e;
+  --wol-surface-2: #2c2c2e;
+  --wol-text: #f5f5f7; /* 19.3:1 */
+  --wol-text-muted: #a1a1a6; /* 6.6:1 on surface */
+  --wol-border: #38383a;
+  --wol-border-strong: #7c7c80; /* 4.1:1 */
+  --wol-primary: #0071e3;
+  --wol-on-primary: #ffffff;
+  --wol-accent: #0071e3;
+  --wol-on-accent: #ffffff;
+  --wol-accent-text: #2997ff; /* 5.6:1 */
+  --wol-success: #30d158;
+  --wol-warning: #ffd60a;
+  --wol-danger: #ff6961;
+  --wol-info: #64d2ff;
+  --wol-success-bg: #0f2a17;
+  --wol-warning-bg: #2e2600;
+  --wol-danger-bg: #3a1214;
+  --wol-info-bg: #0b2540;
+  --wol-focus-ring: 0 0 0 2px var(--wol-surface), 0 0 0 5px #2997ff;
+  --wol-shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
+  --wol-shadow-2: 0 8px 32px rgb(0 0 0 / 0.6);
+  --wol-header: rgb(0 0 0 / 0.72);
   color-scheme: dark;
 }
 
@@ -135,13 +140,25 @@
   --wol-focus-ring: 0 0 0 3px #000000, 0 0 0 7px #ffd400;
   --wol-shadow-1: none;
   --wol-shadow-2: none;
+  --wol-header: #000000;
   color-scheme: dark;
+}
+
+/* High contrast keeps visible edges where the calm theme uses only a soft shadow or a tint */
+:root[data-theme="hc"] .shadow-1,
+:root[data-theme="hc"] .shadow-2 {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+}
+:root[data-theme="hc"] .border-transparent {
+  border-color: currentColor;
 }
 
 @media (prefers-reduced-motion: reduce) {
   :root {
     --wol-dur-fast: 0ms;
     --wol-dur-base: 0ms;
+    --wol-dur-slow: 0ms;
   }
 }
 
@@ -150,7 +167,9 @@ body {
   background: var(--wol-bg);
   color: var(--wol-text);
   font-family: var(--wol-font-sans);
+  font-size: 16px;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 

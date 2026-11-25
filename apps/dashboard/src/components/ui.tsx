@@ -10,12 +10,12 @@ import { errorMessage } from "../lib/api";
 
 type BtnVariant = "primary" | "secondary" | "ghost" | "danger" | "accent";
 const btnVariants: Record<BtnVariant, string> = {
-  primary: "bg-primary text-on-primary hover:opacity-90 border border-transparent",
-  accent: "bg-accent text-on-accent hover:brightness-95 border border-transparent",
-  secondary: "bg-surface text-text border border-border-strong hover:bg-surface-2",
+  primary: "bg-primary text-on-primary hover:brightness-110 border border-transparent shadow-1",
+  accent: "bg-accent text-on-accent hover:brightness-110 border border-transparent shadow-1",
+  secondary: "bg-surface text-text border border-border hover:bg-surface-2 shadow-1",
   ghost: "bg-transparent text-text border border-transparent hover:bg-surface-2",
   danger:
-    "bg-danger text-white hover:opacity-90 border border-transparent [:root[data-theme=dark]_&]:text-black [:root[data-theme=hc]_&]:text-black",
+    "bg-danger text-white hover:brightness-110 border border-transparent [:root[data-theme=dark]_&]:text-black [:root[data-theme=hc]_&]:text-black",
 };
 
 export interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -36,9 +36,10 @@ export const Btn = forwardRef<HTMLButtonElement, BtnProps>(function Btn(
       disabled={disabled || loading}
       aria-busy={loading || undefined}
       className={cx(
-        "inline-flex shrink-0 items-center justify-center gap-2 rounded-sm font-medium transition-[opacity,background-color] duration-fast",
-        "disabled:cursor-not-allowed disabled:opacity-50",
-        size === "sm" ? "min-h-[32px] px-2.5 text-xs" : "min-h-[40px] px-3.5 text-sm",
+        "inline-flex shrink-0 select-none items-center justify-center gap-2 rounded-full font-medium",
+        "transition-[transform,filter,background-color,opacity] duration-fast active:scale-[0.98]",
+        "disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100",
+        size === "sm" ? "min-h-[32px] px-3 text-xs" : "min-h-[40px] px-4 text-sm",
         btnVariants[variant],
         className,
       )}
@@ -52,10 +53,10 @@ export const Btn = forwardRef<HTMLButtonElement, BtnProps>(function Btn(
 
 export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 max-w-3xl text-sm text-muted">{description}</p>}
+        <h1 className="text-3xl font-bold [text-wrap:balance]">{title}</h1>
+        {description && <p className="mt-2 max-w-[65ch] text-base text-muted [text-wrap:pretty]">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
@@ -82,21 +83,21 @@ export function Panel({
   const H = headingLevel === 2 ? "h2" : "h3";
   const id = useId();
   return (
-    <section aria-labelledby={title ? id : undefined} className={cx("rounded-lg border border-border bg-surface shadow-1", className)}>
+    <section aria-labelledby={title ? id : undefined} className={cx("wol-rise rounded-lg bg-surface shadow-1", className)}>
       {(title || actions) && (
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-5 py-3.5">
+        <div className="flex flex-wrap items-start justify-between gap-3 px-6 pb-1 pt-5">
           <div className="min-w-0">
             {title && (
-              <H id={id} className="text-base font-semibold">
+              <H id={id} className="text-lg font-semibold">
                 {title}
               </H>
             )}
-            {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
+            {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
           </div>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className={cx("p-5", bodyClassName)}>{children}</div>
+      <div className={cx("px-6 pb-6 pt-4", !(title || actions) && "pt-6", bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -132,8 +133,8 @@ export function SkeletonRows({ rows = 3, className }: { rows?: number; className
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: "warning" | "danger" }) {
   return (
     <div className="min-w-0">
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
-      <dd className={cx("mt-1 text-2xl font-semibold tabular-nums", tone === "warning" && "text-warning", tone === "danger" && "text-danger")}>
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className={cx("mt-1 text-2xl font-semibold tabular-nums tracking-tight", tone === "warning" && "text-warning", tone === "danger" && "text-danger")}>
         {value}
       </dd>
       {hint && <dd className="mt-0.5 text-xs text-muted">{hint}</dd>}

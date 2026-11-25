@@ -12,11 +12,11 @@ type Variant = "primary" | "accent" | "secondary" | "ghost" | "danger";
 type Size = "md" | "lg" | "xl";
 
 const variants: Record<Variant, string> = {
-  primary: "bg-primary text-on-primary hover:opacity-90",
-  accent: "bg-accent text-on-accent hover:brightness-95",
+  primary: "bg-primary text-on-primary hover:brightness-110 shadow-1",
+  accent: "bg-accent text-on-accent hover:brightness-110 shadow-1",
   secondary: "bg-surface text-text border-2 border-border-strong hover:bg-surface-2",
   ghost: "bg-transparent text-text hover:bg-surface-2",
-  danger: "bg-danger text-white hover:opacity-90 [:root[data-theme=dark]_&]:text-black [:root[data-theme=hc]_&]:text-black",
+  danger: "bg-danger text-white hover:brightness-110 [:root[data-theme=dark]_&]:text-black [:root[data-theme=hc]_&]:text-black",
 };
 const sizes: Record<Size, string> = {
   md: "min-h-target px-4 text-base gap-2",
@@ -39,8 +39,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     <button
       ref={ref}
       className={cx(
-        "inline-flex items-center justify-center rounded-md font-semibold transition-[opacity,background-color] duration-fast",
-        "disabled:opacity-50 disabled:cursor-not-allowed select-none",
+        "inline-flex items-center justify-center rounded-md font-semibold",
+        "transition-[transform,filter,background-color,opacity] duration-fast active:scale-[0.98]",
+        "disabled:opacity-40 disabled:cursor-not-allowed disabled:active:scale-100 select-none",
         variants[variant],
         sizes[size],
         className,
@@ -56,16 +57,16 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
 });
 
 export function Card({ className, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cx("rounded-lg bg-surface border border-border shadow-1", className)} {...rest} />;
+  return <div className={cx("rounded-lg bg-surface shadow-1", className)} {...rest} />;
 }
 
 export type Tone = "neutral" | "success" | "warning" | "danger" | "info" | "accent";
 const tones: Record<Tone, string> = {
-  neutral: "bg-surface-2 text-text border-border",
-  success: "bg-success-bg text-success border-success",
-  warning: "bg-warning-bg text-warning border-warning",
-  danger: "bg-danger-bg text-danger border-danger",
-  info: "bg-info-bg text-info border-info",
+  neutral: "bg-surface-2 text-text border-transparent",
+  success: "bg-success-bg text-success border-transparent",
+  warning: "bg-warning-bg text-warning border-transparent",
+  danger: "bg-danger-bg text-danger border-transparent",
+  info: "bg-info-bg text-info border-transparent",
   accent: "bg-accent text-on-accent border-accent",
 };
 
@@ -78,12 +79,12 @@ export function Badge({ tone = "neutral", dot, pulse, children, className }: {
   className?: string;
 }) {
   return (
-    <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold", tones[tone], className)}>
+    <span className={cx("inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium", tones[tone], className)}>
       {dot && (
         <span
           aria-hidden="true"
           className="inline-block h-2 w-2 rounded-full bg-current"
-          style={pulse ? { animation: "wol-pulse 1.6s ease-in-out infinite" } : undefined}
+          style={pulse ? { animation: "wol-pulse 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite" } : undefined}
         />
       )}
       {children}
@@ -112,7 +113,7 @@ export function Skeleton({ className }: { className?: string }) {
         backgroundImage: "linear-gradient(90deg, transparent, rgb(255 255 255 / 0.25), transparent)",
         backgroundSize: "400px 100%",
         backgroundRepeat: "no-repeat",
-        animation: "wol-shimmer 1.4s linear infinite",
+        animation: "wol-shimmer 1.6s cubic-bezier(0.22, 1, 0.36, 1) infinite",
       }}
     />
   );
@@ -127,7 +128,7 @@ export function Alert({ tone = "info", title, children, action, className }: {
 }) {
   const role = tone === "danger" ? "alert" : "status";
   return (
-    <div role={role} className={cx("rounded-md border-l-4 p-4", tones[tone], className)}>
+    <div role={role} className={cx("rounded-md border p-4", tones[tone], className)}>
       <p className="font-semibold">{title}</p>
       {children && <div className="mt-1 text-sm text-text">{children}</div>}
       {action && <div className="mt-3">{action}</div>}
@@ -137,8 +138,8 @@ export function Alert({ tone = "info", title, children, action, className }: {
 
 export function EmptyState({ title, children, icon, action }: { title: string; children?: ReactNode; icon?: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border-strong p-8 text-center">
-      {icon && <div aria-hidden="true" className="text-muted">{icon}</div>}
+    <div className="flex flex-col items-center justify-center gap-3 rounded-lg bg-bg px-8 py-12 text-center">
+      {icon && <div aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-surface text-muted shadow-1">{icon}</div>}
       <p className="text-lg font-semibold">{title}</p>
       {children && <div className="max-w-prose text-sm text-muted">{children}</div>}
       {action}
