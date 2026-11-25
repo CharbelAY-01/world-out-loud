@@ -35,7 +35,7 @@ export function HomeScreen() {
     <Screen title={t("home.title")} intro={t("app.tagline")}>
       {sessionId ? (
         <Card className="p-5">
-          <p className="text-sm font-semibold uppercase tracking-wider text-muted">{t("home.lastSession")}</p>
+          <p className="text-base font-semibold text-muted">{t("home.lastSession")}</p>
           <p className="mt-1 text-lg font-semibold text-text">
             {t(`live.state.${stats?.state ?? "idle"}` as MsgKey)}
           </p>

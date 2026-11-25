@@ -828,6 +828,7 @@ void main() {
     await tester.tap(find.byTooltip('Settings and privacy'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(find.text('Erase my session'), 200);
+    await tester.pumpAndSettle(); // let the list lay out at its new scroll position before tapping
     await tester.tap(find.text('Erase my session'));
     await tester.pumpAndSettle();
     expect(find.text('Erase this session?'), findsOneWidget);

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../app_state.dart';
 import '../l10n.dart';
 import '../rtc/rtc_controller.dart';
+import 'motion.dart';
+import 'theme.dart';
 
 /// Optional camera preview slot (the real app passes an RTCVideoView; tests pass nothing).
 typedef PreviewBuilder = Widget? Function(BuildContext context, AppState s);
@@ -38,20 +40,27 @@ class BigButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final style = (primary ? FilledButton.styleFrom : OutlinedButton.styleFrom)(
+    final p = Palette.of(context);
+    // primary: filled accent; secondary: accent tint; destructive: red tint (or filled red when primary)
+    final (bg, fg) = primary
+        ? (danger ? (p.danger, p.onDanger) : (p.accent, p.onAccent))
+        : (danger ? (p.dangerTint, p.danger) : (p.tint, p.accentText));
+    final style = FilledButton.styleFrom(
       minimumSize: Size.fromHeight(height),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600),
-      backgroundColor: primary ? (danger ? cs.error : cs.primary) : null,
-      foregroundColor: primary ? (danger ? cs.onError : cs.onPrimary) : (danger ? cs.error : null),
-      side: primary ? null : BorderSide(color: danger ? cs.error : cs.outline, width: 2),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.sm),
+      textStyle: Theme.of(context).textTheme.titleLarge?.copyWith(fontSize: 22, fontWeight: FontWeight.w600),
+      backgroundColor: bg,
+      foregroundColor: fg,
+      disabledBackgroundColor: p.highContrast ? p.bg : p.surface2,
+      disabledForegroundColor: p.highContrast ? p.text.withValues(alpha: 0.5) : p.muted,
+      elevation: 0,
+      side: p.highContrast ? BorderSide(color: danger && !primary ? p.danger : p.text, width: 3) : BorderSide.none,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(Radii.control)),
     );
     final child = Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        if (icon != null) ...[ExcludeSemantics(child: Icon(icon, size: 30)), const SizedBox(width: 10)],
+        if (icon != null) ...[ExcludeSemantics(child: Icon(icon, size: 28)), const SizedBox(width: Space.md)],
         Flexible(child: Text(label, textAlign: TextAlign.center)),
       ],
     );
@@ -60,12 +69,61 @@ class BigButton extends StatelessWidget {
       selected: selected,
       button: true,
       excludeSemantics: false,
-      child: primary
-          ? FilledButton(onPressed: onPressed, style: style, child: child)
-          : OutlinedButton(onPressed: onPressed, style: style, child: child),
+      child: PressScale(
+        enabled: onPressed != null,
+        child: FilledButton(onPressed: onPressed, style: style, child: child),
+      ),
     );
   }
 }
+
+/// Large, left-aligned, bold screen title (announced as a heading).
+class LargeTitle extends StatelessWidget {
+  const LargeTitle(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+    final narrow = MediaQuery.sizeOf(context).width < 360;
+    return Semantics(header: true, child: Text(text, style: narrow ? tt.headlineMedium : tt.headlineLarge));
+  }
+}
+
+/// A group of related content on one rounded surface (never nested inside another group).
+class Group extends StatelessWidget {
+  const Group({
+    super.key,
+    required this.children,
+    this.padding = const EdgeInsets.all(Space.lg),
+    this.spacing = Space.md,
+  });
+  final List<Widget> children;
+  final EdgeInsetsGeometry padding;
+  final double spacing;
+  @override
+  Widget build(BuildContext context) => Card(
+    clipBehavior: Clip.antiAlias,
+    child: Padding(
+      padding: padding,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: spacing, children: children),
+    ),
+  );
+}
+
+/// Status bar icons that match the (transparent, background-coloured) top of every screen.
+class _SystemBars extends StatelessWidget {
+  const _SystemBars({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => AnnotatedRegion<SystemUiOverlayStyle>(
+    value: Theme.of(context).brightness == Brightness.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
+    child: child,
+  );
+}
+
+/// Danger-coloured text for the "yes" of a destructive confirmation.
+ButtonStyle _destructiveText(BuildContext context) =>
+    TextButton.styleFrom(foregroundColor: Palette.of(context).danger, minimumSize: const Size(64, kTarget));
 
 class HearInstructionsButton extends StatefulWidget {
   const HearInstructionsButton({super.key, required this.text, this.label});
@@ -99,18 +157,33 @@ class ScreenScaffold extends StatelessWidget {
   final List<Widget>? actions;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Semantics(header: true, child: Text(title)),
-      actions: actions,
-    ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [for (final w in children) Padding(padding: const EdgeInsets.only(bottom: 16), child: w)],
+  Widget build(BuildContext context) {
+    // a bar only when it carries something (back button / actions); the title itself is a large heading
+    final showBar = (ModalRoute.of(context)?.canPop ?? false) || actions != null;
+    return _SystemBars(
+      child: Scaffold(
+        appBar: showBar ? AppBar(actions: actions) : null,
+        body: SafeArea(
+          child: FadeRise(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(Space.lg, showBar ? Space.xs : Space.lg, Space.lg, Space.xxl),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(bottom: Space.lg),
+                  child: LargeTitle(title),
+                ),
+                for (final w in children)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: Space.lg),
+                    child: w,
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class AppScope extends InheritedNotifier<AppState> {
@@ -224,31 +297,43 @@ class _ConsentScreenState extends State<ConsentScreen> {
       title: s.t('consent.title'),
       children: [
         HearInstructionsButton(text: s.t('consent.instructions')),
-        for (final k in [
-          'consent.helper',
-          'consent.record',
-          'consent.mic',
-          'consent.retention',
-          'consent.faces',
-          'consent.people',
-        ])
-          Text(s.t(k), style: body),
-        MergeSemantics(
-          child: CheckboxListTile(
-            value: agreed,
-            onChanged: (v) => setState(() {
-              agreed = v ?? false;
-              error = null;
-            }),
-            title: Text(s.t('consent.checkbox'), style: body),
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: EdgeInsets.zero,
-          ),
+        Group(
+          children: [
+            for (final k in [
+              'consent.helper',
+              'consent.record',
+              'consent.mic',
+              'consent.retention',
+              'consent.faces',
+              'consent.people',
+            ])
+              Text(s.t(k), style: body),
+          ],
+        ),
+        Group(
+          padding: const EdgeInsets.symmetric(vertical: Space.xs),
+          children: [
+            MergeSemantics(
+              child: CheckboxListTile(
+                value: agreed,
+                onChanged: (v) => setState(() {
+                  agreed = v ?? false;
+                  error = null;
+                }),
+                title: Text(s.t('consent.checkbox'), style: body?.copyWith(fontWeight: FontWeight.w600)),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: const EdgeInsets.symmetric(horizontal: Space.sm),
+              ),
+            ),
+          ],
         ),
         if (error != null)
           Semantics(
             liveRegion: true,
-            child: Text(error!, style: body?.copyWith(color: Theme.of(context).colorScheme.error)),
+            child: Text(
+              error!,
+              style: body?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+            ),
           ),
         BigButton(
           primary: true,
@@ -278,9 +363,13 @@ class ObstacleScreen extends StatelessWidget {
       title: s.t('obstacle.title'),
       children: [
         HearInstructionsButton(text: s.t('obstacle.instructions')),
-        Text(s.t('obstacle.intro'), style: body),
-        Text(s.t('obstacle.limits'), style: body?.copyWith(fontWeight: FontWeight.w600)),
-        Text(s.t('obstacle.howToHold'), style: body),
+        Group(
+          children: [
+            Text(s.t('obstacle.intro'), style: body),
+            Text(s.t('obstacle.limits'), style: body?.copyWith(fontWeight: FontWeight.w600)),
+            Text(s.t('obstacle.howToHold'), style: body),
+          ],
+        ),
         BigButton(
           primary: true,
           icon: Icons.vibration,
@@ -325,31 +414,27 @@ class _PairScreenState extends State<PairScreen> {
           controller: server,
           keyboardType: TextInputType.url,
           autocorrect: false,
-          decoration: InputDecoration(
-            labelText: s.t('pair.server'),
-            helperText: s.t('pair.serverHint'),
-            border: const OutlineInputBorder(),
-          ),
+          decoration: InputDecoration(labelText: s.t('pair.server'), helperText: s.t('pair.serverHint')),
         ),
         TextField(
           controller: code,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
           style: Theme.of(context).textTheme.headlineSmall,
-          decoration: InputDecoration(
-            labelText: s.t('pair.code'),
-            helperText: s.t('pair.codeHint'),
-            border: const OutlineInputBorder(),
-          ),
+          decoration: InputDecoration(labelText: s.t('pair.code'), helperText: s.t('pair.codeHint')),
         ),
         TextField(
           controller: name,
-          decoration: InputDecoration(labelText: s.t('pair.name'), border: const OutlineInputBorder()),
+          decoration: InputDecoration(labelText: s.t('pair.name')),
         ),
         if (error != null)
           Semantics(
             liveRegion: true,
-            child: Text(error!, style: TextStyle(color: Theme.of(context).colorScheme.error, fontSize: 18)),
+            child: Text(
+              error!,
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+            ),
           ),
         BigButton(
           primary: true,
@@ -432,8 +517,9 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
           SizedBox(
             height: kTarget,
             child: TextButton(
+              style: _destructiveText(ctx),
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text(yes, style: const TextStyle(fontSize: 20)),
+              child: Text(yes, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
             ),
           ),
         ],
@@ -471,11 +557,11 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
               children: [
                 if (s.lastObstacle != null) _ObstacleBanner(text: s.lastObstacle!),
                 _StatusBanner(state: s, preview: preview, l: l),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.md),
                 Expanded(
                   child: showCallPanel ? _CallPanel(state: s, l: l) : _VoiceButton(state: s, l: l),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.md),
                 if (s.lastAnswer != null) _AnswerStrip(state: s, l: l),
                 Row(
                   children: [
@@ -487,7 +573,7 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
                         onPressed: s.lastAnswer == null ? null : s.repeatAnswer,
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: Space.md),
                     Expanded(
                       child: BigButton(
                         height: kRowTarget,
@@ -499,7 +585,7 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.md),
                 BigButton(
                   danger: true,
                   icon: Icons.stop_circle,
@@ -517,28 +603,49 @@ class _AssistanceScreenState extends State<AssistanceScreen> {
     s.uiLabels
       ..clear()
       ..addAll(labels);
-    return Scaffold(
-      appBar: AppBar(
-        title: Semantics(header: true, child: Text(s.t('app.title'))),
-        actions: [
-          IconButton(
-            tooltip: s.t('settings.title'),
-            iconSize: 34,
-            constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
-            icon: const Icon(Icons.settings),
-            onPressed: () =>
-                Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
-          ),
-        ],
-      ),
-      // fills the screen on normal phones; scrolls instead of overflowing on very small ones / large fonts
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, box) => SingleChildScrollView(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: box.maxHeight),
-              child: IntrinsicHeight(
-                child: Padding(padding: const EdgeInsets.fromLTRB(16, 12, 16, 16), child: body),
+    return _SystemBars(
+      child: Scaffold(
+        // fills the screen on normal phones; scrolls instead of overflowing on very small ones / large fonts
+        body: SafeArea(
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: box.maxHeight),
+                child: IntrinsicHeight(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(Space.lg, Space.sm, Space.lg, Space.lg),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(child: LargeTitle(s.t('app.title'))),
+                            IconButton(
+                              tooltip: s.t('settings.title'),
+                              iconSize: 32,
+                              constraints: const BoxConstraints(minWidth: 56, minHeight: 56),
+                              style: IconButton.styleFrom(
+                                backgroundColor: Palette.of(context).surface2,
+                                foregroundColor: Palette.of(context).text,
+                                side: Palette.of(context).highContrast
+                                    ? BorderSide(color: Palette.of(context).text, width: 3)
+                                    : BorderSide.none,
+                              ),
+                              icon: const Icon(Icons.settings),
+                              onPressed: () =>
+                                  Navigator.of(context)
+                                      .push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen())),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: Space.md),
+                        Expanded(
+                          child: FadeRise(key: ValueKey(on), child: body),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
           ),
@@ -555,32 +662,33 @@ class _OffLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = state;
-    final cs = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
     final tt = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(l('home.off'), style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: 12),
+        Text(l('home.off'), style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+        const SizedBox(height: Space.lg),
         Expanded(
           child: _GiantButton(
-            color: cs.primary,
-            onColor: cs.onPrimary,
+            color: p.accent,
+            onColor: p.onAccent,
             icon: Icons.play_circle_fill,
             label: s.starting ? l('home.starting') : l('home.start'),
             hint: s.t('home.startHint'),
             onTap: s.starting ? null : s.startAssistance,
           ),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Space.lg),
         HearInstructionsButton(text: s.t('home.instructions'), label: l('home.howItWorks')),
-        const SizedBox(height: 8),
-        Text(s.t('live.screenOn'), style: tt.bodyLarge),
+        const SizedBox(height: Space.md),
+        Text(s.t('live.screenOn'), style: tt.bodyLarge?.copyWith(color: p.muted)),
       ],
     );
   }
 }
 
+/// The one huge action of the moment (start / pause / listen again / stop talking / cancel).
 class _GiantButton extends StatelessWidget {
   const _GiantButton({
     required this.color,
@@ -600,33 +708,41 @@ class _GiantButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tt = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    final radius = BorderRadius.circular(28);
     return Semantics(
       button: true,
       enabled: onTap != null,
       label: semanticsPrefix == null ? label : '$semanticsPrefix. $label',
       hint: hint,
       excludeSemantics: true,
-      child: Material(
-        color: onTap == null ? color.withValues(alpha: 0.55) : color,
-        borderRadius: BorderRadius.circular(32),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(32),
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 160),
-            child: Padding(
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(icon, size: 96, color: onColor),
-                  const SizedBox(height: 16),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: tt.headlineMedium?.copyWith(color: onColor, fontWeight: FontWeight.w700),
-                  ),
-                ],
+      child: PressScale(
+        enabled: onTap != null,
+        child: Material(
+          color: onTap == null ? color.withValues(alpha: 0.55) : color,
+          shape: RoundedRectangleBorder(
+            borderRadius: radius,
+            side: p.highContrast ? BorderSide(color: p.text, width: 4) : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 160),
+              child: Padding(
+                padding: const EdgeInsets.all(Space.xl),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, size: 88, color: onColor),
+                    const SizedBox(height: Space.lg),
+                    Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: tt.headlineMedium?.copyWith(color: onColor, fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -645,7 +761,7 @@ class _StatusBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = state;
-    final cs = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
     final tt = Theme.of(context).textTheme;
     final r = s.rtc;
     final conn = r == null
@@ -666,6 +782,15 @@ class _StatusBanner extends StatelessWidget {
       VoicePhase.micDenied => (l('voice.phase.micDenied'), Icons.mic_off),
       VoicePhase.off => (conn ?? s.t('status.conn.connecting'), Icons.sync),
     };
+    // the indicator colour only means state: blue = listening, green = in a call, red = problem, grey = waiting
+    final indicator = switch (s.voice) {
+      VoicePhase.listening || VoicePhase.hearing => p.accentText,
+      VoicePhase.speaking => p.text,
+      VoicePhase.inCall => p.success,
+      VoicePhase.micDenied => p.danger,
+      _ when r?.state == RtcState.failed => p.danger,
+      _ => p.muted,
+    };
     final sub = switch (s.voice) {
       VoicePhase.thinking when s.lastHeard != null => s.t('voice.sub.heard', {'q': s.lastHeard}),
       VoicePhase.listening || VoicePhase.hearing => s.guiding ? s.t('voice.sub.guiding') : s.t('voice.sub.listening'),
@@ -685,43 +810,46 @@ class _StatusBanner extends StatelessWidget {
       '${s.t('status.obstacle')}: ${s.obstacleCues ? s.t('common.on') : s.t('common.off')}',
     ];
     return Card(
-      margin: EdgeInsets.zero,
-      color: cs.secondaryContainer,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(Space.lg),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ExcludeSemantics(child: Icon(icon, size: 40, color: cs.onSecondaryContainer)),
-            const SizedBox(width: 12),
+            ExcludeSemantics(
+              child: AnimatedContainer(
+                duration: Motion.reduced(context) ? Duration.zero : Motion.fast,
+                curve: Motion.curve,
+                width: 52,
+                height: 52,
+                decoration: ShapeDecoration(
+                  color: p.highContrast ? p.bg : Color.alphaBlend(indicator.withValues(alpha: 0.14), p.surface),
+                  shape: StadiumBorder(side: p.highContrast ? BorderSide(color: p.text, width: 2) : BorderSide.none),
+                ),
+                child: Icon(icon, size: 30, color: p.highContrast ? p.text : indicator),
+              ),
+            ),
+            const SizedBox(width: Space.md),
             Expanded(
               child: MergeSemantics(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cs.onSecondaryContainer),
-                    ),
-                    if (sub != null)
-                      Text(
-                        sub,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: tt.titleMedium?.copyWith(color: cs.onSecondaryContainer),
-                      ),
-                    const SizedBox(height: 4),
-                    Text(details.join(' · '), style: tt.bodyMedium?.copyWith(color: cs.onSecondaryContainer)),
+                    Text(title, style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+                    if (sub != null) ...[
+                      const SizedBox(height: 2),
+                      Text(sub, maxLines: 3, overflow: TextOverflow.ellipsis, style: tt.titleMedium),
+                    ],
+                    const SizedBox(height: Space.xs),
+                    Text(details.join(' · '), style: tt.bodyMedium?.copyWith(color: p.muted)),
                   ],
                 ),
               ),
             ),
             if (preview != null) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: Space.md),
               ExcludeSemantics(
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(Space.md),
                   child: SizedBox(width: 64, height: 96, child: preview),
                 ),
               ),
@@ -741,40 +869,33 @@ class _VoiceButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = state;
-    final cs = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final amber = const Color(0xFFF2B33D);
-    final navyInk = const Color(0xFF0E1A2B);
+    final p = Palette.of(context);
     final (label, hint, icon, bg, fg) = switch (s.voice) {
+      // speaking: an inverted (dark on light / light on dark) button, clearly different from "listening"
       VoicePhase.speaking => (
         l('voice.btn.stopTalking'),
         s.t('voice.btn.hint.stopTalking'),
         Icons.stop_circle,
-        amber,
-        navyInk,
+        p.text,
+        p.bg,
       ),
-      VoicePhase.thinking => (l('voice.btn.cancel'), s.t('voice.btn.hint.cancel'), Icons.close, cs.outline, cs.surface),
+      VoicePhase.thinking => (l('voice.btn.cancel'), s.t('voice.btn.hint.cancel'), Icons.close, p.surface2, p.text),
       VoicePhase.listening || VoicePhase.hearing => (
         l('voice.btn.pause'),
         s.t('voice.btn.hint.pause'),
         s.voice == VoicePhase.hearing ? Icons.graphic_eq : Icons.mic,
-        dark ? amber : cs.primary,
-        dark ? navyInk : cs.onPrimary,
+        p.accent,
+        p.onAccent,
       ),
       VoicePhase.paused || VoicePhase.micDenied => (
         l('voice.btn.resume'),
         s.t('voice.btn.hint.resume'),
         Icons.mic_none,
-        dark ? amber : cs.primary,
-        dark ? navyInk : cs.onPrimary,
+        p.accent,
+        p.onAccent,
       ),
-      VoicePhase.off || VoicePhase.inCall => (
-        l('voice.btn.resume'),
-        s.t('voice.btn.hint.resume'),
-        Icons.mic_none,
-        cs.outline,
-        cs.surface,
-      ),
+      VoicePhase.off ||
+      VoicePhase.inCall => (l('voice.btn.resume'), s.t('voice.btn.hint.resume'), Icons.mic_none, p.surface2, p.text),
     };
     final title = switch (s.voice) {
       VoicePhase.listening => s.t('voice.phase.listening'),
@@ -785,14 +906,19 @@ class _VoiceButton extends StatelessWidget {
       VoicePhase.micDenied => s.t('voice.phase.micDenied'),
       _ => null,
     };
-    return _GiantButton(
-      color: bg,
-      onColor: fg,
-      icon: icon,
-      label: label,
-      hint: hint,
-      semanticsPrefix: title,
-      onTap: s.voice == VoicePhase.off || s.voice == VoicePhase.inCall ? null : s.mainAction,
+    return PhaseSwitcher(
+      child: KeyedSubtree(
+        key: ValueKey(s.voice),
+        child: _GiantButton(
+          color: bg,
+          onColor: fg,
+          icon: icon,
+          label: label,
+          hint: hint,
+          semanticsPrefix: title,
+          onTap: s.voice == VoicePhase.off || s.voice == VoicePhase.inCall ? null : s.mainAction,
+        ),
+      ),
     );
   }
 }
@@ -805,21 +931,29 @@ class _AnswerStrip extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = state.lastAnswer!;
     final tt = Theme.of(context).textTheme;
+    final p = Palette.of(context);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: MergeSemantics(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              a.abstained
-                  ? '${state.t('live.lastAnswer')} (${state.t('answer.uncertain')})'
-                  : state.t('live.lastAnswer'),
-              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+      padding: const EdgeInsets.only(bottom: Space.md),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.lg, vertical: Space.md),
+          child: MergeSemantics(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  a.abstained
+                      ? '${state.t('live.lastAnswer')} (${state.t('answer.uncertain')})'
+                      : state.t('live.lastAnswer'),
+                  style: tt.titleSmall?.copyWith(color: a.abstained ? p.text : p.muted),
+                ),
+                const SizedBox(height: 2),
+                Text(a.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: tt.titleLarge),
+                if (state.answerVoiceMissing)
+                  Text(state.t('answer.noVoice'), style: tt.bodyMedium?.copyWith(color: p.muted)),
+              ],
             ),
-            Text(a.text, maxLines: 3, overflow: TextOverflow.ellipsis, style: tt.titleLarge),
-            if (state.answerVoiceMissing) Text(state.t('answer.noVoice'), style: tt.bodyMedium),
-          ],
+          ),
         ),
       ),
     );
@@ -830,33 +964,36 @@ class _ObstacleBanner extends StatelessWidget {
   const _ObstacleBanner({required this.text});
   final String text;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    // announced (assertive) and spoken by AppState already; here only for low vision
-    child: ExcludeSemantics(
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFFF2B33D),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF0E1A2B), width: 3),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.warning_amber_rounded, size: 40, color: Color(0xFF0E1A2B)),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                text,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(color: const Color(0xFF0E1A2B), fontWeight: FontWeight.w700),
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.md),
+      // announced (assertive) and spoken by AppState already; here only for low vision
+      child: ExcludeSemantics(
+        child: Container(
+          padding: const EdgeInsets.all(Space.lg),
+          decoration: BoxDecoration(
+            color: p.warningBg,
+            borderRadius: BorderRadius.circular(Radii.card),
+            border: p.highContrast ? Border.all(color: p.onWarningBg, width: 3) : null,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.warning_amber_rounded, size: 40, color: p.onWarningBg),
+              const SizedBox(width: Space.md),
+              Expanded(
+                child: Text(
+                  text,
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(color: p.onWarningBg, fontWeight: FontWeight.w700),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _CallPanel extends StatelessWidget {
@@ -868,27 +1005,32 @@ class _CallPanel extends StatelessWidget {
     final r = state.rtc!;
     final c = r.call;
     final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
+    final p = Palette.of(context);
     final ringingOut = c.phase == CallPhase.ringing && c.initiator == 'phone';
     return Semantics(
       container: true,
       label: ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
       child: Card(
-        margin: EdgeInsets.zero,
-        color: cs.secondaryContainer,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(Space.lg),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ExcludeSemantics(
-                child: Text(
-                  ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
-                  style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                child: Row(
+                  children: [
+                    Icon(ringingOut ? Icons.ring_volume : Icons.call, size: 32, color: p.success),
+                    const SizedBox(width: Space.md),
+                    Expanded(
+                      child: Text(
+                        ringingOut ? state.t('call.calling') : state.t('call.activeWith', {'who': c.operatorName}),
+                        style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: Space.lg),
               if (ringingOut)
                 Expanded(
                   child: BigButton(
@@ -908,7 +1050,7 @@ class _CallPanel extends StatelessWidget {
                     onPressed: state.toggleMute,
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: Space.md),
                 Expanded(
                   child: BigButton(
                     primary: true,
@@ -962,24 +1104,41 @@ class _IncomingCallDialogState extends State<_IncomingCallDialog> {
   @override
   Widget build(BuildContext context) {
     final s = widget.state;
+    final p = Palette.of(context);
+    const label = TextStyle(fontSize: 22, fontWeight: FontWeight.w600);
+    final side = p.highContrast ? BorderSide(color: p.text, width: 3) : BorderSide.none;
     return AlertDialog(
       semanticLabel: '${widget.title}. ${s.t('call.incomingBody')}',
+      icon: ExcludeSemantics(child: Icon(Icons.ring_volume, size: 48, color: p.success)),
       title: Text(widget.title),
       content: Text(s.t('call.incomingBody'), style: Theme.of(context).textTheme.titleMedium),
       actionsAlignment: MainAxisAlignment.spaceBetween,
+      actionsPadding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.xl),
       actions: [
         SizedBox(
           height: kTarget,
           child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: p.dangerTint,
+              foregroundColor: p.danger,
+              side: side,
+              minimumSize: const Size(112, kTarget),
+            ),
             onPressed: s.declineCall,
-            child: Text(s.t('call.decline'), style: const TextStyle(fontSize: 20)),
+            child: Text(s.t('call.decline'), style: label),
           ),
         ),
         SizedBox(
           height: kTarget,
           child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: p.success,
+              foregroundColor: p.onSuccess,
+              side: side,
+              minimumSize: const Size(112, kTarget),
+            ),
             onPressed: s.acceptCall,
-            child: Text(s.t('call.accept'), style: const TextStyle(fontSize: 20)),
+            child: Text(s.t('call.accept'), style: label),
           ),
         ),
       ],
@@ -996,6 +1155,7 @@ class SettingsScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     final tt = Theme.of(context).textTheme;
+    final p = Palette.of(context);
     Future<bool> confirm(String title, String body, String yes) async =>
         await showDialog<bool>(
           context: context,
@@ -1008,16 +1168,21 @@ class SettingsScreen extends StatelessWidget {
                 onPressed: () => Navigator.pop(ctx, false),
                 child: Text(s.t('common.cancel')),
               ),
-              TextButton(onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
+              TextButton(style: _destructiveText(ctx), onPressed: () => Navigator.pop(ctx, true), child: Text(yes)),
             ],
           ),
         ) ??
         false;
+    Widget section(String text) => Padding(
+      padding: const EdgeInsets.only(top: Space.sm),
+      child: Semantics(header: true, child: Text(text, style: tt.titleLarge)),
+    );
+    const divider = Divider(indent: Space.lg, endIndent: Space.lg);
     return ScreenScaffold(
       title: s.t('settings.title'),
       children: [
         HearInstructionsButton(text: s.t('voice.help'), label: s.t('home.howItWorks')),
-        Semantics(header: true, child: Text(s.t('settings.language'), style: tt.titleLarge)),
+        section(s.t('settings.language')),
         BigButton(
           label: 'English',
           selected: s.lang == Lang.en,
@@ -1030,56 +1195,79 @@ class SettingsScreen extends StatelessWidget {
           primary: s.lang == Lang.fr,
           onPressed: () => s.chooseLanguage(Lang.fr),
         ),
-        SwitchListTile(
-          value: s.obstacleCues,
-          onChanged: s.setObstacleCues,
-          title: Text(s.t('settings.obstacle'), style: tt.titleMedium),
-          subtitle: Text(s.t('settings.obstacleHint')),
+        // one grouped list of switches, iOS-settings style
+        Group(
+          padding: const EdgeInsets.symmetric(vertical: Space.xs),
+          spacing: 0,
+          children: [
+            SwitchListTile(
+              value: s.obstacleCues,
+              onChanged: s.setObstacleCues,
+              title: Text(s.t('settings.obstacle'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
+              subtitle: Text(s.t('settings.obstacleHint')),
+            ),
+            divider,
+            SwitchListTile(
+              value: s.locationSharing,
+              onChanged: (v) async {
+                final ok = await s.setLocationSharing(v);
+                if (!ok && v) s.announce(s.t('sense.locationUnavailable'), critical: true);
+              },
+              title: Text(s.t('settings.location'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
+              subtitle: Text(s.t('settings.locationHint')),
+            ),
+            if (s.capabilities != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.lg),
+                child: Text(
+                  s.t('settings.sensors', {
+                    'gps': s.capabilities!.gps ? s.t('common.on') : s.t('common.off'),
+                    'compass': s.capabilities!.compass ? s.t('common.yes') : s.t('common.no'),
+                    'baro': s.capabilities!.barometer ? s.t('common.yes') : s.t('common.no'),
+                    'gyro': s.capabilities!.gyro ? s.t('common.yes') : s.t('common.no'),
+                    'tof': s.capabilities!.tof ? s.t('settings.tofFound') : s.t('common.no'),
+                  }),
+                  style: tt.bodyMedium?.copyWith(color: p.muted),
+                ),
+              ),
+            divider,
+            SwitchListTile(
+              value: s.speakAnswers,
+              onChanged: s.setSpeakAnswers,
+              title: Text(s.t('settings.speakAnswers'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
+              subtitle: Text(s.t('settings.speakAnswersHint')),
+            ),
+            divider,
+            SwitchListTile(
+              value: s.speakStatus,
+              onChanged: s.setSpeakStatus,
+              title: Text(s.t('settings.speakStatus'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
+              subtitle: Text(s.t('settings.speakStatusHint')),
+            ),
+          ],
         ),
-        SwitchListTile(
-          value: s.locationSharing,
-          onChanged: (v) async {
-            final ok = await s.setLocationSharing(v);
-            if (!ok && v) s.announce(s.t('sense.locationUnavailable'), critical: true);
-          },
-          title: Text(s.t('settings.location'), style: tt.titleMedium),
-          subtitle: Text(s.t('settings.locationHint')),
+        Group(
+          padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, Space.sm),
+          children: [
+            MergeSemantics(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(s.t('settings.speechRate'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
+                  Slider(value: s.speechRate, min: 0.3, max: 0.8, divisions: 5, onChanged: s.setSpeechRate),
+                ],
+              ),
+            ),
+          ],
         ),
-        if (s.capabilities != null)
-          Text(
-            s.t('settings.sensors', {
-              'gps': s.capabilities!.gps ? s.t('common.on') : s.t('common.off'),
-              'compass': s.capabilities!.compass ? s.t('common.yes') : s.t('common.no'),
-              'baro': s.capabilities!.barometer ? s.t('common.yes') : s.t('common.no'),
-              'gyro': s.capabilities!.gyro ? s.t('common.yes') : s.t('common.no'),
-              'tof': s.capabilities!.tof ? s.t('settings.tofFound') : s.t('common.no'),
-            }),
-            style: tt.bodyMedium,
-          ),
-        SwitchListTile(
-          value: s.speakAnswers,
-          onChanged: s.setSpeakAnswers,
-          title: Text(s.t('settings.speakAnswers'), style: tt.titleMedium),
-          subtitle: Text(s.t('settings.speakAnswersHint')),
+        Group(
+          children: [
+            Text(s.t('privacy.noFaces'), style: tt.bodyLarge),
+            Text(s.t('privacy.noAudio'), style: tt.bodyLarge),
+            if (s.server.isNotEmpty)
+              Text('${s.t('pair.server')}: ${s.server}', style: tt.bodyMedium?.copyWith(color: p.muted)),
+          ],
         ),
-        SwitchListTile(
-          value: s.speakStatus,
-          onChanged: s.setSpeakStatus,
-          title: Text(s.t('settings.speakStatus'), style: tt.titleMedium),
-          subtitle: Text(s.t('settings.speakStatusHint')),
-        ),
-        MergeSemantics(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(s.t('settings.speechRate'), style: tt.titleMedium),
-              Slider(value: s.speechRate, min: 0.3, max: 0.8, divisions: 5, onChanged: s.setSpeechRate),
-            ],
-          ),
-        ),
-        Text(s.t('privacy.noFaces'), style: tt.bodyLarge),
-        Text(s.t('privacy.noAudio'), style: tt.bodyLarge),
-        if (s.server.isNotEmpty) Text('${s.t('pair.server')}: ${s.server}', style: tt.bodyMedium),
         BigButton(
           danger: true,
           icon: Icons.delete_forever,

@@ -33,7 +33,7 @@ export function Section({ title, children, className, id }: { title: string; chi
   const hid = id ?? `sec-${title.replace(/\W+/g, "-").toLowerCase()}`;
   return (
     <section aria-labelledby={hid} className={cx("mt-6 first:mt-0", className)}>
-      <h2 id={hid} className="mb-3 text-sm font-semibold uppercase tracking-wider text-muted">
+      <h2 id={hid} className="mb-3 text-base font-semibold text-muted">
         {title}
       </h2>
       {children}

@@ -75,7 +75,7 @@ export function AnswerCard({
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id={`ans-${answer.id}`} className="text-sm font-semibold uppercase tracking-wider text-muted">
+        <h2 id={`ans-${answer.id}`} className="text-base font-semibold text-muted">
           {t("answer.title")}
         </h2>
         {badge}

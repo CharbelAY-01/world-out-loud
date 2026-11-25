@@ -85,7 +85,7 @@ export function AppShell({ children, nav = true }: { children: ReactNode; nav?: 
       <a href="#main" className="wol-skip-link">
         {t("common.skipToContent")}
       </a>
-      <header className="sticky top-0 z-30 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/85">
+      <header className="sticky top-0 z-30 border-b border-border bg-header backdrop-blur-xl backdrop-saturate-150">
         <div className={cx("mx-auto flex h-14 items-center justify-between px-4 sm:px-6 short:h-11", wide ? "max-w-5xl" : "max-w-xl")}>
           <Brand />
           {live && (
