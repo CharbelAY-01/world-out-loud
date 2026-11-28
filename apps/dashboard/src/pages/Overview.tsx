@@ -20,7 +20,7 @@ export interface Diag {
   analysis?: { stage: string; queue_depth: number; queue_capacity: number };
   ffmpeg?: string | null;
   recent_errors?: { kind: string; status: string; error: string | null; at: string }[];
-  vector_consistency?: { index: string; db: number; faiss: number; consistent: boolean }[];
+  vector_consistency?: { index: string; db: number; vectors?: number; faiss?: number; consistent: boolean }[];
   disk_free_gb?: number;
   uptime_s?: number;
 }
@@ -86,7 +86,7 @@ export function OverviewPage() {
   if (diag.data) {
     if (!diag.data.ffmpeg) alerts.push({ tone: "danger", title: "ffmpeg not found", body: "Live streaming (HLS) cannot work until ffmpeg is installed.", to: "/diagnostics" });
     for (const v of diag.data.vector_consistency ?? [])
-      if (!v.consistent) alerts.push({ tone: "warning", title: `Vector index ${v.index} out of sync`, body: `Database has ${v.db} rows, FAISS has ${v.faiss}. Rebuild the index.`, to: "/diagnostics" });
+      if (!v.consistent) alerts.push({ tone: "warning", title: `Embedding space ${v.index} has invalid vectors`, body: `${v.db} embedding rows, ${v.vectors ?? v.faiss} with the declared dimension. Re-embed the frames.`, to: "/diagnostics" });
     const errs = diag.data.recent_errors ?? [];
     if (errs.length) alerts.push({ tone: "warning", title: `${errs.length} recent processing error(s)`, body: errs[0]?.error ?? errs[0]?.kind ?? "", to: "/diagnostics" });
     const a = diag.data.analysis;

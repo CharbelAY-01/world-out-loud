@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Dashboard E2E. Requires a running backend + dashboard dev server (see e2e/README section in the final report):
+ * Dashboard E2E. Requires the database (docker compose up -d db), a running backend + dashboard dev server:
  *   backend:   WOL_DATA_DIR=../.dev-dash WOL_ADMIN_PASSWORD=devpass python -m uvicorn app.main:app --port 8011
  *   dashboard: WOL_BACKEND=http://127.0.0.1:8011 npx vite --port 5174
  * Override with DASH_URL / WOL_E2E_BACKEND / WOL_E2E_PASSWORD.

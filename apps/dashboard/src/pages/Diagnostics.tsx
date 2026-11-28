@@ -109,19 +109,19 @@ export function DiagnosticsPage() {
             return (
               <>
                 <div className="grid gap-6 xl:grid-cols-2">
-                  <Panel title="Vector index consistency" description="Each FAISS index must hold exactly one vector per embedding row in SQLite.">
+                  <Panel title="Vector store (pgvector)" description="Embeddings per space in PostgreSQL; every vector must have its space's declared dimension.">
                     {vc.length === 0 ? (
-                      <p className="text-sm text-muted">No vector indices loaded.</p>
+                      <p className="text-sm text-muted">No embeddings stored yet.</p>
                     ) : (
                       <table className="table-base">
                         <thead>
                           <tr>
-                            <th scope="col">Index</th>
+                            <th scope="col">Space</th>
                             <th scope="col" className="text-right">
                               DB rows
                             </th>
                             <th scope="col" className="text-right">
-                              FAISS vectors
+                              Valid vectors
                             </th>
                             <th scope="col">State</th>
                           </tr>
@@ -131,8 +131,8 @@ export function DiagnosticsPage() {
                             <tr key={v.index}>
                               <td className="break-all font-mono text-xs">{v.index}</td>
                               <td className="text-right tabular-nums">{v.db}</td>
-                              <td className="text-right tabular-nums">{v.faiss}</td>
-                              <td>{v.consistent ? <Badge tone="success">Consistent</Badge> : <Badge tone="danger">Mismatch · rebuild</Badge>}</td>
+                              <td className="text-right tabular-nums">{v.vectors ?? v.faiss}</td>
+                              <td>{v.consistent ? <Badge tone="success">Consistent</Badge> : <Badge tone="danger">Mismatch · check</Badge>}</td>
                             </tr>
                           ))}
                         </tbody>
