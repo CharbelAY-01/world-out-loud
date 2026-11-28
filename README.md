@@ -29,9 +29,16 @@ Screenshots come from automated runs with Chromium's synthetic camera and synthe
   See [docs/ux/BLIND_USER_JOURNEY.md](docs/ux/BLIND_USER_JOURNEY.md).
 * **NATIVE ANDROID APP (Flutter)** — installable `dist/WorldOutLoud.apk` built by
   `scripts\windows\build-android.ps1`; same server and protocol; trusts the laptop through the bundled public CA
-  (no certificate install on the phone). **Hands-free:** after *Start assistance* the user just speaks (no Ask
-  button, no typing); noise and the app's own voice are ignored; spoken commands EN/FR; answers from the
-  loudspeaker. **Opt-in obstacle cue** (vibration + "Careful, something may be close ahead", never "safe").
+  (no certificate install on the phone). **Voice-only for blind users:** no reading, no typing, no button to
+  find. First launch: the phone *says* a 3-digit number and the helper approves it on the dashboard (banner on
+  every page; the 6-digit code stays as a fallback); then language, consent and obstacle warnings are asked and
+  answered by voice; assistance then **starts by itself** every time the app opens (*"Ready. Ask me anything."*).
+  Voice commands EN/FR include pause (still listens, only for *resume*), resume, stop assistance, switch
+  language, speak slower/faster, erase my session (with a spoken yes/no), status, where am I. The phone finds the
+  laptop again when its IP changes (saved → built-in → its own Wi-Fi /24, CA-verified `/health`). **Honest
+  limits:** Android's permission dialogs need one tap (TalkBack double-tap or someone nearby); while paused, speech
+  clips still go to the laptop to recognise *resume*; WebRTC fails when the phone itself is the hotspot.
+  **Opt-in obstacle cue** (vibration + "Careful, something may be close ahead", never "safe").
   Installed once on a Samsung (Android 16); full real-phone test pending; iOS prepared, not built (needs a Mac) —
   see [docs/setup/ANDROID_APP_SETUP.md](docs/setup/ANDROID_APP_SETUP.md).
 * **TRUSTED HTTPS on the LAN** — local development CA + SAN certificate (no browser warning once the CA is
@@ -118,8 +125,10 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\check-https.ps1        
 `start-secure.ps1` prints `https://<laptop-ip>:8443/m/` (phone) and `/dashboard/`. Install **only the public** CA
 certificate (`certs\share\WorldOutLoud-LocalDevCA.crt`) on the test phone — never `rootCA-key.pem` — and never click
 through a certificate warning. Allow Python (TCP 8443 **and UDP** for WebRTC) on the private network. Dashboard →
-*Devices & Sessions* → **Pair a phone** shows a 6-digit code (QR optional). On the phone: language → consent → type
-the code → **Start assistance** → **Ask AI** / **Speak to a person**; on the dashboard *Live* → **Call user**.
+*Devices & Sessions* → **Pair a phone** shows a 6-digit code (QR optional). Web phone app: language → consent →
+type the code → **Start assistance** → **Ask AI** / **Speak to a person**; on the dashboard *Live* → **Call user**.
+Android app: open it — it says a number; press **Approve** on the dashboard banner showing the same number; then
+answer its spoken questions (full journey: [docs/ux/BLIND_USER_JOURNEY.md](docs/ux/BLIND_USER_JOURNEY.md)).
 Step-by-step (Android / iPhone trust, firewall, troubleshooting, cleanup):
 [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 
