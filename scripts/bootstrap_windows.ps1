@@ -3,7 +3,8 @@
   One-time setup on Windows (CPU only, no admin rights, no paid services).
 .DESCRIPTION
   Creates backend\.venv (Python 3.11 via uv if available, else py -3.11), installs pinned backend
-  dependencies (CPU torch), installs the npm workspace, downloads open models and creates .env.
+  dependencies (CPU torch), installs the npm workspace, creates .env, starts the PostgreSQL + pgvector
+  database (Docker, scripts\windows\start-db.ps1) and downloads open models.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1
   powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1 -SkipModels -CoreOnly
@@ -22,6 +23,7 @@ function Need($cmd, $hint) {
 }
 Need node "Install Node.js 20+ from https://nodejs.org (free)."
 Need git "Install Git for Windows (free)."
+Need docker "Install Docker Desktop (free for personal/education use): it runs the PostgreSQL + pgvector database."
 
 $py = $null
 if (Get-Command uv -ErrorAction SilentlyContinue) {
@@ -58,6 +60,9 @@ if (-not (Test-Path .env)) {
   (Get-Content .env) -replace '^WOL_ADMIN_PASSWORD=.*', "WOL_ADMIN_PASSWORD=$pw" -replace '^WOL_SECRET_KEY=.*', "WOL_SECRET_KEY=$sk" | Set-Content -Encoding utf8 .env
   Write-Host "== created .env (admin password is in .env; it is gitignored)"
 }
+
+Write-Host "== starting the database (PostgreSQL 17 + pgvector in Docker; the server creates the schema on start)"
+& "$Root\scripts\windows\start-db.ps1"
 
 if (-not $SkipModels -and -not $CoreOnly) {
   Write-Host "== downloading open models (first time ~3-6 GB)"

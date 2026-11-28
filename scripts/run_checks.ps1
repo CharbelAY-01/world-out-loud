@@ -21,6 +21,9 @@ Step "source files tracked by git (guards against an over-broad .gitignore)" {
     Where-Object { $_ -notmatch "__pycache__|\.pyc$|node_modules" }
   if ($ignored) { Write-Host "ignored source files:`n$($ignored -join "`n")"; $global:LASTEXITCODE = 1 } else { $global:LASTEXITCODE = 0 }
 }
+Step "database for the tests (PostgreSQL + pgvector, docker compose up -d db)" {
+  try { & "$Root\scripts\windows\start-db.ps1"; $global:LASTEXITCODE = 0 } catch { Write-Host $_; $global:LASTEXITCODE = 1 }
+}
 Set-Location "$Root\backend"
 Step "ruff lint" { & .\.venv\Scripts\ruff.exe check app tests ..\scripts }
 Step "ruff format" { & .\.venv\Scripts\ruff.exe format --check app tests }
