@@ -157,6 +157,7 @@ function defaultRoutes(): Record<string, Handler | Reply> {
     "GET /api/v1/models": models,
     "GET /api/v1/sessions": [session()],
     "GET /api/v1/devices": [],
+    "GET /api/v1/devices/pair-requests": [],
     "GET /api/v1/diagnostics": { counts: { frames: 1, answers: 1 }, analysis: { stage: "idle", queue_depth: 0, queue_capacity: 6 }, ffmpeg: "ffmpeg", recent_errors: [], vector_consistency: [] },
     "GET /api/v1/frames": { items: [frame()], next_cursor: null, total: 1 },
     "GET /api/v1/questions": [],

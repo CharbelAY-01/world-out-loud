@@ -18,8 +18,10 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useEvents } from "../lib/events";
 import { installSoundUnlock, useRinger } from "../lib/ringer";
@@ -162,6 +164,71 @@ export function IncomingCallBanner() {
   );
 }
 
+/**
+ * App-wide notice when a phone asks to be paired without typing: the phone says a 3-digit number out loud and
+ * the helper approves (or denies) the phone showing the same number. Rings like an incoming call.
+ */
+export function PairRequestBanner() {
+  const qc = useQueryClient();
+  const { data } = useQuery({
+    queryKey: ["pairRequests"],
+    queryFn: () => api.pairRequests(),
+    refetchInterval: 3_000,
+    retry: false,
+  });
+  const pending = data ?? [];
+  useRinger(pending.length > 0, "📱 A phone wants to connect");
+  const [result, setResult] = useState("");
+  const decide = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean; number: string }) =>
+      approve ? api.approvePairRequest(id) : api.denyPairRequest(id),
+    onSuccess: (_, v) => {
+      setResult(v.approve ? `Phone ${v.number} approved. It is connecting now.` : `Phone ${v.number} was not approved.`);
+      void qc.invalidateQueries({ queryKey: ["pairRequests"] });
+      void qc.invalidateQueries({ queryKey: ["devices"] });
+    },
+    onError: (e) => setResult(`Could not answer the request: ${errorMessage(e)}`),
+  });
+  // one live region that stays mounted, so the result is announced after the banner disappears
+  const live = <LiveRegion message={result} />;
+  if (!pending.length) return live;
+  const r = pending[0]!;
+  const spoken = r.number.split("").join(" ");
+  return (
+    <div
+      role="alert"
+      aria-label={`New phone wants to connect, number ${spoken}`}
+      className="wol-fade flex flex-wrap items-center gap-3 border-b border-border bg-info-bg px-6 py-3 text-sm text-text md:px-10"
+    >
+      <Smartphone aria-hidden="true" className="h-4 w-4 motion-safe:animate-pulse" />
+      <span className="flex-1">
+        <strong className="font-semibold">New phone wants to connect</strong> — number{" "}
+        <span className="font-mono text-base font-semibold tracking-[0.2em]">{r.number}</span>
+        <span className="text-muted"> ({r.name}). Approve only if the phone says the same number.</span>
+        {pending.length > 1 && <span className="text-muted"> {pending.length - 1} more waiting.</span>}
+      </span>
+      <Btn
+        variant="primary"
+        size="sm"
+        loading={decide.isPending && decide.variables?.id === r.id && decide.variables.approve}
+        onClick={() => decide.mutate({ id: r.id, approve: true, number: r.number })}
+        aria-label={`Approve phone ${spoken}`}
+      >
+        Approve
+      </Btn>
+      <Btn
+        variant="ghost"
+        size="sm"
+        onClick={() => decide.mutate({ id: r.id, approve: false, number: r.number })}
+        aria-label={`Deny phone ${spoken}`}
+      >
+        Deny
+      </Btn>
+      {live}
+    </div>
+  );
+}
+
 export function Shell() {
   const { logout } = useAuth();
   const loc = useLocation();
@@ -242,6 +309,7 @@ export function Shell() {
           </div>
         </header>
         <ConnectivityBanner />
+        <PairRequestBanner />
         <IncomingCallBanner />
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-8 focus:outline-none focus-visible:shadow-none md:px-10 md:py-10">
           {/* keyed by route: each page enters with the one product motion (fade + rise; none with reduced motion) */}
