@@ -12,6 +12,24 @@ jobs:
   ml:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    services:
+      db:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_USER: wol
+          POSTGRES_PASSWORD: wol
+          POSTGRES_DB: wol
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wol -d wol"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # the memory evaluation (evaluate.py retrieval) stores frames in a throw-away database on this service
+      WOL_DATABASE_URL: postgresql+psycopg://wol:wol@127.0.0.1:5432/wol
+      WOL_TEST_DATABASE_URL: postgresql+psycopg://wol:wol@127.0.0.1:5432/wol_test
     defaults:
       run:
         working-directory: backend

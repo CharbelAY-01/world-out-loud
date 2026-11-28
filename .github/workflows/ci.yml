@@ -18,6 +18,23 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    services:
+      db:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_USER: wol
+          POSTGRES_PASSWORD: wol
+          POSTGRES_DB: wol
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wol -d wol"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # PostgreSQL 17 + pgvector service; the test fixture creates and migrates wol_test
+      WOL_TEST_DATABASE_URL: postgresql+psycopg://wol:wol@127.0.0.1:5432/wol_test
     defaults:
       run:
         working-directory: backend
@@ -36,7 +53,7 @@ jobs:
         run: .venv/bin/ruff format --check app tests
       - name: Mypy
         run: .venv/bin/python -m mypy app
-      - name: Pytest (deterministic test doubles, real ffmpeg streaming)
+      - name: Pytest (deterministic test doubles, real ffmpeg streaming, PostgreSQL + pgvector)
         run: .venv/bin/python -m pytest -q --cov=app --cov-report=term --cov-report=xml
       - name: Dependency advisories (pip-audit)
         run: .venv/bin/python -m pip_audit --progress-spinner off || echo "::warning::pip-audit reported advisories"
@@ -86,8 +103,23 @@ jobs:
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:0.8.0-pg17
+        env:
+          POSTGRES_USER: wol
+          POSTGRES_PASSWORD: wol
+          POSTGRES_DB: wol
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U wol -d wol"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       WOL_ADMIN_PASSWORD: ci-admin-password
+      WOL_DATABASE_URL: postgresql+psycopg://wol:wol@127.0.0.1:5432/wol
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
