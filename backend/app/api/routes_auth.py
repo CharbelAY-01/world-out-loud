@@ -10,6 +10,14 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import admin, principal, rate_limit, state
 from app.api.schemas import DeviceOut, LoginIn, MeOut, PairIn, PairingCodeOut, TokenOut
+from app.auth.pair_requests import (
+    PairRequestCreated,
+    PairRequestIn,
+    PairRequestOut,
+    PairRequestPoll,
+    PairRequestStore,
+    TooManyPending,
+)
 from app.auth.security import Principal, hash_token, new_pairing_code, new_token, verify_password
 from app.database.base import get_db
 from app.models.orm import AdminToken, AuditLog, Device, PairingCode, StreamSession
@@ -69,20 +77,143 @@ def pair_device(body: PairIn, request: Request, db: Session = Depends(get_db)) -
         db.add(AuditLog(actor="anonymous", action="pair_failed"))
         db.commit()
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid or expired pairing code")
+    token, dev = issue_device_token(db, body.name, request.headers.get("user-agent") or "", now)
+    pc.used_at = now  # one-time use
+    pc.device_id = dev.id
+    db.commit()
+    return TokenOut(token=token, role="device", device_id=dev.id)
+
+
+def issue_device_token(db: Session, name: str, user_agent: str, now: datetime) -> tuple[str, Device]:
+    """Create a paired device and its bearer token (stored only as a hash). Shared by code pairing and
+    helper-approved pairing; the caller commits."""
     token = new_token()
     dev = Device(
-        name=body.name.strip(),
+        name=name.strip() or "Phone",
         token_hash=hash_token(token),
-        user_agent=(request.headers.get("user-agent") or "")[:300],
+        user_agent=user_agent[:300],
         last_seen_at=now,
     )
     db.add(dev)
     db.flush()
-    pc.used_at = now  # one-time use
-    pc.device_id = dev.id
     db.add(AuditLog(actor=f"device:{dev.id}", action="paired"))
+    return token, dev
+
+
+# ------------------------------------------------------------------ pairing by helper approval (no typing)
+
+
+def pair_store(request: Request) -> PairRequestStore:
+    """One in-memory store per app instance (requests never touch the database until approved + delivered)."""
+    s = getattr(request.app.state, "pair_requests", None)
+    if s is None:
+        s = request.app.state.pair_requests = PairRequestStore()
+    return s
+
+
+@router.post(
+    "/devices/pair-requests",
+    response_model=PairRequestCreated,
+    status_code=201,
+    dependencies=[Depends(rate_limit("pair-request", 10, 60))],
+)
+def create_pair_request(
+    body: PairRequestIn, request: Request, store: PairRequestStore = Depends(pair_store)
+) -> PairRequestCreated:
+    try:
+        req, secret = store.create(body.name, request.headers.get("user-agent") or "")
+    except TooManyPending:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "too many phones waiting for approval"
+        ) from None
+    return PairRequestCreated(
+        request_id=req.id, poll_secret=secret, expires_in=int(store.ttl_s), number=req.number
+    )
+
+
+@router.get(
+    "/devices/pair-requests/{request_id}",
+    response_model=PairRequestPoll,
+    dependencies=[Depends(rate_limit("pair-poll", 120, 60))],
+)
+def poll_pair_request(
+    request_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    store: PairRequestStore = Depends(pair_store),
+) -> PairRequestPoll:
+    req = store.get(request_id)
+    if req is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "pairing request not found or expired")
+    if not store.check_secret(req, request.headers.get("x-poll-secret") or ""):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "wrong poll secret")
+    if req.status == "pending":
+        return PairRequestPoll(status="pending")
+    if store.take(request_id) is None:  # a concurrent poll already got the answer
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "pairing request not found or expired")
+    if req.status == "denied":
+        return PairRequestPoll(status="denied")
+    token, dev = issue_device_token(db, req.name, req.user_agent, datetime.now(UTC))
     db.commit()
-    return TokenOut(token=token, role="device", device_id=dev.id)
+    return PairRequestPoll(status="approved", token=token, role="device", device_id=dev.id)
+
+
+@router.get("/devices/pair-requests", response_model=list[PairRequestOut])
+def list_pair_requests(
+    store: PairRequestStore = Depends(pair_store), _: Principal = Depends(admin)
+) -> list[PairRequestOut]:
+    return [
+        PairRequestOut(
+            id=r.id,
+            name=r.name,
+            created_at=r.created_at,
+            expires_at=store.expires_at(r),
+            number=r.number,
+            status=r.status,
+        )
+        for r in store.pending()
+    ]
+
+
+def _decide(request_id: str, approve: bool, db: Session, store: PairRequestStore) -> None:
+    r = store.decide(request_id, approve)
+    if r is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "no pending pairing request with this id")
+    db.add(
+        AuditLog(
+            actor="admin",
+            action="pair_request_approved" if approve else "pair_request_denied",
+            target=r.number,
+        )
+    )
+    db.commit()
+
+
+@router.post(
+    "/devices/pair-requests/{request_id}/approve",
+    status_code=204,
+    response_model=None,
+    response_class=Response,
+)
+def approve_pair_request(
+    request_id: str,
+    db: Session = Depends(get_db),
+    store: PairRequestStore = Depends(pair_store),
+    _: Principal = Depends(admin),
+) -> None:
+    _decide(request_id, True, db, store)
+
+
+@router.post(
+    "/devices/pair-requests/{request_id}/deny", status_code=204, response_model=None, response_class=Response
+)
+def deny_pair_request(
+    request_id: str,
+    db: Session = Depends(get_db),
+    store: PairRequestStore = Depends(pair_store),
+    _: Principal = Depends(admin),
+) -> None:
+    _decide(request_id, False, db, store)
 
 
 @router.get("/devices", response_model=list[DeviceOut])
