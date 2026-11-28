@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * E2E against a REAL backend (no mocks). Start the backend first, e.g. from the repo root:
+ * E2E against a REAL backend (no mocks). Start the database (docker compose up -d db) and the backend first, e.g.:
  *   cd backend && WOL_DATA_DIR=../.dev-mobile2 WOL_ADMIN_PASSWORD=devpass WOL_OCR_BACKEND=none WOL_DETECTOR_BACKEND=none \
  *     WOL_EMBEDDING_BACKEND=hashing WOL_ASR_BACKEND=none WOL_CORS_ORIGINS='["http://localhost:5196","https://localhost:5196"]' \
  *     .venv/Scripts/python.exe -m uvicorn app.main:app --port 8032
