@@ -30,7 +30,7 @@ Phone camera → laptop server → spoken, honest answers about signs, doors and
 
 ---
 ## 4 · Architecture & stack
-FastAPI · SQLite + FAISS · OpenCV · EasyOCR · RT-DETR + OWL-ViT · MiniLM + CLIP · faster-whisper ·
+FastAPI · PostgreSQL 17 + pgvector · OpenCV · EasyOCR · RT-DETR + OWL-ViT · MiniLM + CLIP · faster-whisper ·
 React/TypeScript PWA + dashboard · Playwright/axe · GitHub Actions.
 Transport separated from analysis: ffmpeg process + bounded queues → streaming never blocks on AI.
 
@@ -47,7 +47,8 @@ Transport separated from analysis: ffmpeg process + bounded queues → streaming
 
 ---
 ## 6 · Multimedia database & retrieval
-* Tables: sessions, frames, OCR spans, detections, embeddings (vectors stored → FAISS rebuildable), Q&A, evidence.
+* One PostgreSQL + pgvector database: sessions, frames, OCR spans, detections, embeddings (pgvector, cosine search
+  in SQL), Q&A, evidence; full-text `tsvector` + trigram index for OCR text; erase = one transaction.
 * Hybrid score: time scope + OCR keywords + object + semantic text + CLIP image + recency + quality.
 * "Just passed" excludes the current view; "5 minutes ago" centres a time window.
 * **Recall@1 0.85 · Recall@3 1.00 · MRR 0.93** (27 labelled EN/FR queries).

@@ -1,6 +1,10 @@
 # Changelog
 
 ## [Unreleased] — 0.1.0-poc (not tagged: real-phone acceptance pending)
+### Changed
+- The multimedia database is now PostgreSQL 17 + pgvector (Docker service `db`, `127.0.0.1:15432`) instead of
+  SQLite + FAISS index files: JSONB, `timestamptz`, generated full-text `tsvector` + trigram OCR search, vectors in
+  SQL; erase/retention delete rows and vectors in one transaction (ADR-013). `faiss-cpu` removed.
 ### Added
 - FastAPI backend: devices/pairing, sessions, WebSocket video ingest → ffmpeg → HLS + 2 fps frame sampling.
 - Frame selection (sharpness, motion blur, exposure, pHash+SSIM novelty, MSER text likelihood, OCR new-text check).

@@ -1,7 +1,7 @@
 # Architecture
 
 World Out Loud is a local-first proof of concept: one laptop (Windows, CPU only) runs a FastAPI server
-that receives live video from a phone PWA, keeps a multimedia memory (SQLite + media files + FAISS) and
+that receives live video from a phone PWA, keeps a multimedia memory (PostgreSQL + pgvector, plus frame JPEGs on disk) and
 answers spoken questions. A dashboard shows the live stream and the memory. No cloud service, GPU or paid
 API is required. Diagrams below describe the code as implemented (file references in brackets).
 
@@ -18,9 +18,8 @@ flowchart LR
   dash -- "HLS (hls.js), signed URLs" --> api
   subgraph laptop[Laptop - local network only]
     api[FastAPI backend<br/>backend/app] --> ff[ffmpeg process<br/>per live session]
-    api --> db[(SQLite<br/>data/wol.sqlite3)]
+    api --> db[(PostgreSQL 17 + pgvector<br/>Docker container world-out-loud-db<br/>rows, full-text, trigram, vectors)]
     api --> media[(Frame JPEGs<br/>data/media)]
-    api --> faiss[(FAISS indices<br/>data/indices)]
     api --> models[Open-weight models<br/>HF cache, CPU]
   end
   colab[Google Colab notebooks<br/>experiments only] -. "manual copy of results" .-> repo[(docs/qa/results)]
@@ -48,7 +47,7 @@ flowchart TB
     det[RT-DETR R18 + OWL-ViT]
     priv[face blur for stored frames<br/>Haar detection, no recognition]
     emb[MiniLM multilingual text<br/>CLIP image + multilingual text]
-    vs[VectorStore: FAISS per space<br/>DB-backed rebuild]
+    vs[VectorStore: pgvector rows<br/>cosine search per space, in SQL]
     pro[ProactiveEngine<br/>opt-in, throttled]
   end
   subgraph Answer[services]
@@ -80,9 +79,10 @@ flowchart TB
   authenticated WebSocket; the server packages them as HLS (1 s segments, 6-segment sliding window,
   `program_date_time`) for the dashboard. Uploading still images is *not* used as the live path
   (the `/frames` upload endpoint exists only for seeding/tests and is labelled as such).
-* **SQLite is the source of truth for vectors.** Every embedding row stores its float32 vector, so
-  FAISS files are a rebuildable cache; startup reconciliation rebuilds any index that disagrees with the
-  DB ([vector_store.py](../../backend/app/services/embeddings/vector_store.py)).
+* **One database for the whole memory (ADR-013).** PostgreSQL + pgvector holds frames, OCR, detections, Q&A
+  *and* the embedding vectors; similarity search is SQL (`ORDER BY vector <=> :q`, filtered by embedding
+  space and candidate frames), and deleting frames removes their vectors in the same transaction
+  ([vector_store.py](../../backend/app/services/embeddings/vector_store.py), [DATA_MODEL.md](DATA_MODEL.md)).
 
 ## Main sequence: STREAM → REMEMBER → ASK → ANSWER
 
@@ -93,7 +93,7 @@ sequenceDiagram
   participant I as WS /stream/ingest
   participant F as ffmpeg
   participant W as FrameProcessor
-  participant D as SQLite+FAISS
+  participant D as PostgreSQL+pgvector
   participant Q as /questions
   participant B as Dashboard
   P->>I: {token, session_id, mime} (first message)
@@ -126,7 +126,8 @@ flowchart TD
   I[Analysis queue full] --> J[drop oldest frame, count 'dropped'<br/>live data beats stale data]
   K[Model fails to load] --> L[slot status=failed, reason visible in<br/>/models + dashboard; pipeline continues<br/>without that modality]
   M[ASR timeout/unavailable] --> N[504/503 with 'type your question' guidance]
-  O[Crash between DB commit and FAISS write] --> P[startup reconcile rebuilds index from DB]
+  O[Crash during frame analysis or deletion] --> P[transaction rolled back: frame, OCR, objects<br/>and vectors are committed or removed together]
+  U[Database restarted / unreachable] --> V[pool pre-ping reconnects; requests fail with 5xx<br/>until start-db.ps1 / compose brings it back]
   Q[Orphan media after crash] --> R[retention sweep cleanup_orphans]
   S[Corrupt/garbage video bytes] --> T[ffmpeg exits → WS closed 4422,<br/>server keeps serving]
 ```
@@ -136,8 +137,13 @@ flowchart TD
 |---|---|---|
 | Dev | `scripts/dev_windows.ps1`: uvicorn :8000 + Vite :5173 (`/m/`) + Vite :5174 (`/dashboard/`) with proxies | development |
 | LAN demo | `scripts/demo_setup.ps1`: builds both apps, self-signed cert for the laptop's LAN IP, uvicorn TLS on :8443 serving `/m/` and `/dashboard/` from one origin | phone demo (camera needs HTTPS) |
-| CI | GitHub Actions, deterministic mode (no models), Chromium fake camera E2E | regression |
+| Docker | `docker compose up -d --build`: `db` (PostgreSQL + pgvector) + `server` (CPU image) | one-command demo |
+| CI | GitHub Actions, deterministic mode (no models), PostgreSQL + pgvector service, Chromium fake camera E2E | regression |
 | Colab | notebooks/ (experiments only, no serving) | benchmarks, VLM experiments |
 
-Future (documented only): PostgreSQL via the same SQLAlchemy models + Alembic, object storage for
-JPEGs, a vector DB replacing FAISS files; none are needed for the PoC.
+Every shape needs the PostgreSQL + pgvector database: `docker compose up -d db` (started automatically by the
+Windows scripts via `scripts/windows/start-db.ps1`), the compose `db` service next to the server in Docker, or a
+`services:` container in CI.
+
+Future (documented only): object storage for JPEGs and HNSW vector indexes per embedding space; neither is
+needed for the PoC.

@@ -4,7 +4,7 @@
 | level | tool | where | runs in CI | what it proves |
 |---|---|---|---|---|
 | Backend unit | pytest | `backend/tests/test_image_processing.py`, `test_language_and_safety.py` | yes | thresholds, enhancement, selection, EN/FR parsing, normalisation, safety detector, verifier, phrases, log redaction |
-| Backend integration | pytest + TestClient + real ffmpeg | `test_answers.py`, `test_security_privacy.py`, `test_vectors_streaming.py` | yes | API, auth, isolation, retention/erase consistency, FAISS rebuild, migrations, streaming → HLS + frames, events WS |
+| Backend integration | pytest + TestClient + real ffmpeg + PostgreSQL/pgvector (`docker compose up -d db`; `WOL_TEST_DATABASE_URL`) | `test_answers.py`, `test_security_privacy.py`, `test_vectors_streaming.py` | yes | API, auth, isolation, retention/erase consistency, pgvector search + transactional vector deletes, PostgreSQL migrations, streaming → HLS + frames, events WS |
 | Real-model tests | pytest `-m ml` | `test_ml_models.py` | manual workflow | EasyOCR, RT-DETR/OWL-ViT, MiniLM/CLIP, Whisper on fixtures |
 | Evaluations | `scripts/evaluate.py` | `docs/qa/results/` | manual | ASR WER/intent, OCR CER, detection, Recall@k/MRR, groundedness, latency |
 | Frontend unit/component | Vitest + RTL | `apps/*/src/**/*.test.tsx` | yes | states, i18n, a11y semantics, ask state machine, speech scheduler, filters, dialogs |

@@ -6,7 +6,7 @@
 | Server | the team's own laptop (Windows, CPU) | $0 | must stay on during the demo |
 | Models | open weights from the Hugging Face Hub (Apache-2.0 / MIT), run locally | $0 | ~5–9 GB disk with optional VLMs; no HF token needed |
 | ffmpeg | `imageio-ffmpeg` bundled static build | $0 | GPL build — fine for local use; see LICENSE_DECISION.md |
-| Database / search | SQLite, FAISS | $0 | single machine |
+| Database / search | PostgreSQL 17 + pgvector in Docker (`docker compose up -d db`) | $0 | single machine; needs Docker Desktop (free for personal/education use) running |
 | TTS | phone's built-in voices (Web Speech API) | $0 | voices differ by device; may be missing for French on some phones |
 | Hosting / TLS | self-signed certificate on the LAN | $0 | one-time browser warning on the phone |
 | CI | GitHub Actions (free minutes for private repos are limited) | $0 within quota | heavy ML job is manual-only |

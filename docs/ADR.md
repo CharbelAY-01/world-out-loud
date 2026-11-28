@@ -15,7 +15,8 @@ emits 2 fps JPEG samples for analysis. Consequences: ~2 s dashboard delay (measu
 do not stream ambient audio), each reconnect starts a new HLS *epoch* because a new recorder needs a fresh
 container header. iOS Safari's fragmented-MP4 path is implemented but **not yet tested on a device**.
 
-**ADR-003 — SQLite + files + FAISS, SQLite as the source of truth for vectors.** Zero-cost, local, transactional.
+**ADR-003 — SQLite + files + FAISS, SQLite as the source of truth for vectors.** *Superseded by ADR-013
+(PostgreSQL + pgvector).* Zero-cost, local, transactional.
 Vectors are stored in the DB so FAISS indices can be rebuilt/reconciled after crashes; separate indices per
 `(modality, embedding space)` so incompatible vectors are never compared. Exact (flat inner-product) search is
 fast enough at PoC scale (thousands of frames). PostgreSQL/pgvector is a documented future path only.
@@ -36,7 +37,8 @@ small is better on French and is one setting away). All Apache-2.0/MIT.
 pHash alone kept 7 frames of one blank wall; SSIM alone misses exposure changes; neither detects "ROOM 204" vs
 "SALLE B12". Motion blur needs a separate anisotropy detector (Laplacian variance stays high).
 
-**ADR-007 — Windows OpenMP coexistence.** faiss-cpu wheels ship LLVM libomp and torch ships Intel libiomp5md;
+**ADR-007 — Windows OpenMP coexistence.** *Obsolete since ADR-013 removed FAISS; the
+`KMP_DUPLICATE_LIB_OK` guard was removed with it.* faiss-cpu wheels ship LLVM libomp and torch ships Intel libiomp5md;
 using both aborts with OMP Error #15. Decision: on Windows set `KMP_DUPLICATE_LIB_OK=TRUE` at package import and
 run FAISS single-threaded (`omp_set_num_threads(1)`), so only torch runs OpenMP parallel regions. Verified by
 `test_faiss_matches_numpy_bruteforce` (exact agreement with NumPy after torch ran). Linux/macOS unaffected.
@@ -64,3 +66,27 @@ guaranteed).
 **ADR-012 — Synthetic, licence-free test data.** Rendered scenes with ground truth, generated WebM walks and
 TTS speech fixtures, so tests and metrics are reproducible without collecting images or voices of people.
 Real-world validation is a separate, consent-based manual step.
+
+**ADR-013 — PostgreSQL + pgvector replaces SQLite + FAISS (2026-11).** Context: the course is about multimedia
+databases, and the SQLite + FAISS design split the memory across a relational file and derived vector-index
+files that had to be reconciled after crashes (ADR-003), with SQLite's single-writer lock serialising the stream
+workers and the API. Decision: one **PostgreSQL 17** database with the **pgvector** extension
+(`pgvector/pgvector:0.8.0-pg17`, compose service `db`, `127.0.0.1:15432`), driver psycopg 3:
+* one ACID store for relational rows, full-text search (generated `tsvector`, `simple` config for EN+FR, GIN),
+  trigram fuzzy OCR matching (`pg_trgm`, GIN), embedding vectors (`vector`, cosine distance `<=>`) and time
+  (`timestamptz`); JSON metadata is `jsonb`;
+* erase / retention removes metadata **and vectors in one transaction** (FK `ON DELETE CASCADE`), and a frame's
+  vectors are committed together with the frame — no derived index files, no startup reconciliation;
+* concurrent writers (stream/frame workers, answer thread, API) without SQLite's database-wide write lock;
+* vectors of different embedding spaces live in one column without a fixed dimension; every search filters on
+  `(modality, space, dim)`, so spaces are never compared. Similarity = `1 - cosine distance`, which equals the
+  former FAISS inner product because vectors are L2-normalised (verified against a NumPy brute force in
+  `test_pgvector_ranking_matches_numpy_bruteforce`);
+* open source (PostgreSQL licence, pgvector PostgreSQL licence), $0, runs in Docker locally and as a
+  `services:` container in CI.
+
+Exact search is used (thousands of vectors under the retention policy). Scale path: an HNSW partial expression
+index per embedding space (`USING hnsw ((vector::vector(384)) vector_cosine_ops) WHERE space = ...`). Trade-off:
+the app now needs a running database server (Docker Desktop on the laptop; `scripts/windows/start-db.ps1`
+starts it and every start script calls it), and tests need it too (`WOL_TEST_DATABASE_URL`, default database
+`wol_test` on the same server). Existing SQLite data is not migrated (no production data existed).

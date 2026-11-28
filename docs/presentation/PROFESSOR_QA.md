@@ -38,9 +38,17 @@ lines; near-duplicates that may contain new text are OCR'd. Outcomes: keep / ref
 we OCR both variants and keep the clearly more confident reading. Enhanced images still help display and detection.
 We report this instead of claiming a gain.
 
-**What is in the multimedia database?** SQLite tables for sessions, frames (quality metrics, hashes, time),
-OCR spans with boxes and confidences, detections, embeddings (vectors stored), queries, answers and evidence links;
-FAISS indices per embedding space; JPEGs on disk. ERD in `docs/architecture/DATA_MODEL.md`.
+**What is in the multimedia database?** One PostgreSQL 17 + pgvector database: tables for sessions, frames
+(quality metrics, hashes, `timestamptz` times, JSONB provenance, a generated full-text `tsvector` over OCR text +
+labels), OCR spans with boxes and confidences, detections, embeddings (pgvector `vector` per frame and embedding
+space, cosine search in SQL), queries, answers and evidence links; JPEGs on disk. ERD in
+`docs/architecture/DATA_MODEL.md`.
+
+**Why PostgreSQL + pgvector instead of SQLite + FAISS?** One ACID store for rows, full-text, fuzzy (trigram) OCR
+search, vectors and time: erasing a session or purging old frames removes metadata and vectors in the same
+transaction (FK cascade) — no separate index files to keep in sync — and the stream workers and the API can write
+concurrently. It is open source and free, and runs in Docker. Trade-off: a database server must be running
+(ADR-013).
 
 **How do you search "by meaning"?** Multilingual MiniLM embeddings of each frame's text+labels and CLIP image
 embeddings; the query is embedded in the matching space (CLIP's multilingual text tower for images). Scores are

@@ -37,7 +37,7 @@ sequenceDiagram
   S-->>P: answer (server candidates inside)
   P->>S: DTLS-SRTP video (VP8/H.264)
   S->>S: decode frames once
-  S->>M: sample 2 fps -> select -> OCR/detect -> SQLite + FAISS
+  S->>M: sample 2 fps -> select -> OCR/detect -> PostgreSQL + pgvector
   D->>S: WSS + offer (video recvonly + audio sendrecv without mic)
   S-->>D: answer
   S->>D: DTLS-SRTP video (re-encoded, <=15 fps; placeholder while phone offline)
@@ -107,7 +107,7 @@ alternative · **(f)** if omitted · **(g)** requirements · **(h)** free/licenc
 | **faster-whisper 1.1.1 (CTranslate2 4.8.4), `Systran/faster-whisper-base`** | speech → text EN/FR | `services/speech/asr.py` | recorded question clip → transcript | open weights, int8 CPU, ~0.4 s/question; cloud STT costs money and leaves the laptop | no voice questions (text fallback stays) | CPU | MIT | only the intentional "Ask AI" clip, never call audio | ASR eval (80 clips), integrated E2E |
 | **Web Speech API (speechSynthesis)** | speak answers on the phone | `apps/mobile-pwa/src/lib/speech.ts` | answer text → audio | free, offline-capable on most phones, no server cost; voices vary by device | answers only as text (still shown) | phone browser voices | built-in | on device | unit tests (scheduler); manual listening test required |
 | **sentence-transformers 6.2.0: MiniLM multilingual, CLIP ViT-B/32 (+ multilingual text)** | semantic text & image search | `services/embeddings/*` | frame text/image → vectors | EN/FR in one space; separate CLIP space for images | search by meaning lost | CPU | Apache-2.0/MIT | local | Recall@3 1.00 |
-| **FAISS 1.11.0 + SQLite + SQLAlchemy 2.0.40 + Alembic 1.15.2** | vector index + relational multimedia DB + migrations | `services/embeddings/vector_store.py`, `models/orm.py`, `alembic/` | metadata/vectors ↔ queries | zero-cost local; SQLite is the source of truth so FAISS can be rebuilt | no memory | — | MIT/public domain | erase removes files+rows+vectors | consistency tests |
+| **PostgreSQL 17 + pgvector 0.8.0 (Docker `pgvector/pgvector:0.8.0-pg17`), psycopg 3.3.9, pgvector-python 0.5.1, SQLAlchemy 2.0.40 + Alembic 1.15.2** | the multimedia database: relational rows, JSONB, `timestamptz`, full-text (`tsvector`) + trigram OCR search, embedding vectors (cosine `<=>`) + migrations | `services/embeddings/vector_store.py`, `models/orm.py`, `alembic/`, `compose.yaml` (`db`) | metadata/vectors ↔ queries | one ACID store; erase/retention removes rows and vectors in one transaction; concurrent writers; $0, open source (ADR-013) | no memory | Docker Desktop (local), CI service container | PostgreSQL licence (both) | erase removes files+rows+vectors; bound to 127.0.0.1 | `test_vectors_streaming.py` (SQL ranking = NumPy, space isolation, transactional deletes) |
 | **Optional VLM: SmolVLM-256M / SmolVLM2-2.2B / Qwen3-VL-2B** | free-form description | `services/vlm/adapter.py` | frames + evidence → text (verified) | evaluated; on CPU SmolVLM-256M was slow and mostly rejected by the verifier, so **default is the deterministic evidence-only answer** | none (default path) | GPU recommended | Apache-2.0 | verifier fail-closed | notebook 04 results |
 | **imageio-ffmpeg 0.6.0 + hls.js 1.5.17** | legacy MediaRecorder→HLS path | `services/streaming/*`, `HlsPlayer.tsx` | WebM chunks → HLS | kept only as a **fallback** when WebRTC is unavailable (requirement: WebRTC primary) | fallback lost | — | GPL binary (not redistributed) / Apache | same auth | existing stream tests |
 
@@ -135,7 +135,7 @@ alternative · **(f)** if omitted · **(g)** requirements · **(h)** free/licenc
   who may watch or speak."
 * **Certificates:** "We act like mkcert: a private local certificate authority signs the laptop's certificate, and
   the test phone trusts only that CA — no warnings, no public exposure."
-* **AI & database:** unchanged pipeline — selected frames, OCR, objects, embeddings, SQLite + FAISS, grounded answers.
+* **AI & database:** unchanged pipeline — selected frames, OCR, objects, embeddings, PostgreSQL + pgvector, grounded answers.
 
 ## 5. Glossary (with project examples)
 **Track** — one audio or video stream (the rear-camera track). **Transceiver** — a send/receive slot in a peer

@@ -38,7 +38,8 @@ Screenshots come from automated runs with Chromium's synthetic camera and synthe
   installed on the test phone); see [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 * **REMEMBER** — frame selection (blur incl. motion blur, darkness, pHash+SSIM novelty, text likelihood, OCR
   new-text check), classical enhancement (bonus), EasyOCR EN/FR, RT-DETR + OWL-ViT objects (incl. doors),
-  multilingual text + CLIP image embeddings in FAISS, SQLite metadata, faces blurred in stored frames.
+  multilingual text + CLIP image embeddings, all in one **PostgreSQL 17 + pgvector** multimedia database (rows,
+  JSONB, full-text + trigram OCR search, vectors, `timestamptz`), faces blurred in stored frames.
 * **ASK** — push-to-talk or typed questions; local Whisper (faster-whisper base, CPU).
 * **ANSWER** — hybrid retrieval (time scope + OCR keywords + objects + semantic text/image + recency + quality),
   grounded answer (deterministic evidence-only by default; optional VLM behind a fail-closed verifier),
@@ -58,7 +59,7 @@ flowchart LR
   B -- "WebRTC video (+ call audio)" --> D[Dashboard]
   D -- "WebRTC operator mic (call only)" --> B
   B -- "frames 2 fps" --> W[Frame worker: select → enhance → OCR → detect → blur faces → embed]
-  W --> S[(SQLite + media + FAISS)]
+  W --> S[(PostgreSQL + pgvector · frame JPEGs)]
   B -- "retrieve → grounded answer → safety" --> P
   P -- "speechSynthesis" --> U((User))
 ```
@@ -69,7 +70,8 @@ More: [architecture](docs/architecture/ARCHITECTURE.md) · [data model / ERD](do
 [WebRTC/TLS decisions](docs/architecture/DECISIONS.md)
 
 ## Stack
-Backend: Python 3.11, FastAPI, aiortc 1.15 (WebRTC), Pydantic v2, SQLAlchemy 2 + Alembic, SQLite, FAISS, OpenCV, imagehash, ffmpeg
+Backend: Python 3.11, FastAPI, aiortc 1.15 (WebRTC), Pydantic v2, SQLAlchemy 2 + Alembic, PostgreSQL 17 + pgvector
+(psycopg 3, Docker), OpenCV, imagehash, ffmpeg
 (bundled `imageio-ffmpeg`), EasyOCR, transformers (RT-DETR, OWL-ViT, SmolVLM/Qwen3-VL optional),
 sentence-transformers, faster-whisper. Frontend: React 18, TypeScript (strict), Vite 5, Tailwind 3, TanStack
 Query, React Router, Radix, hls.js, vite-plugin-pwa. Tests: pytest, Vitest + Testing Library, Playwright + axe,
@@ -83,13 +85,21 @@ Ruff, mypy, ESLint (jsx-a11y). Everything is free/open source; **no paid service
 | Android Chrome / iOS Safari (real phone) | ⏳ manual test required |
 
 ## Setup (Windows, PowerShell)
-Prerequisites (free): Python 3.11 (or [uv](https://docs.astral.sh/uv/)), Node.js 20+, Git. No GPU, no admin rights.
+Prerequisites (free): Python 3.11 (or [uv](https://docs.astral.sh/uv/)), Node.js 20+, Git, Docker Desktop (runs the
+PostgreSQL + pgvector database). No GPU.
 ```powershell
 git clone <your-private-repo-url> world-out-loud; cd world-out-loud
-powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1      # venv, CPU torch, npm, models (~3-6 GB), .env
+powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1      # venv, CPU torch, npm, .env, database, models (~3-6 GB)
 ```
 `-CoreOnly` skips ML packages (deterministic fallbacks only); `-WithVlm` also fetches SmolVLM-256M.
 The admin password is written to `.env` (`WOL_ADMIN_PASSWORD`, gitignored).
+
+**Database.** `scripts\windows\start-db.ps1` (= `docker compose up -d db` + wait until healthy) starts
+PostgreSQL 17 + pgvector in the container `world-out-loud-db`, published on `127.0.0.1:15432` only (volume
+`world-out-loud_wol-pg`). Every start/check script below calls it. The server creates/upgrades the schema
+(Alembic) on start. URL: `WOL_DATABASE_URL` (default `postgresql+psycopg://wol:wol@127.0.0.1:15432/wol`;
+password `WOL_DB_PASSWORD`, see `.env.example`). Tests use the database `wol_test` on the same server
+(`WOL_TEST_DATABASE_URL`, created automatically). Stop it with `docker compose stop db`.
 
 ### Run for development
 ```powershell
@@ -114,8 +124,8 @@ Step-by-step (Android / iPhone trust, firewall, troubleshooting, cleanup):
 [docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md](docs/setup/WINDOWS_HTTPS_PHONE_SETUP.md).
 
 ### Docker (optional)
-`docker compose up -d --build`, then `https://localhost:8443/dashboard/`. One CPU container with the server,
-dashboard, mobile web app and models; the GPU vision model stays on Windows, and the native Android app's WebRTC
+`docker compose up -d --build`, then `https://localhost:8443/dashboard/`. Two containers: `world-out-loud-db`
+(PostgreSQL + pgvector) and one CPU container with the server, dashboard, mobile web app and models; the GPU vision model stays on Windows, and the native Android app's WebRTC
 video needs the native run. Details: [docs/setup/DOCKER.md](docs/setup/DOCKER.md).
 
 ## Tests and metrics
@@ -137,7 +147,7 @@ serve the app; results are copied back manually. See [notebooks/README.md](noteb
 ## Privacy and data retention
 Consent is required before a session; only video is streamed (no ambient audio); only selected frames are
 stored, with faces blurred; data is kept **24 h by default** (editable in the dashboard, swept every 5 min);
-*Erase my session* deletes media files, database rows and vector-index entries together (tested). All processing
+*Erase my session* deletes media files, database rows and their embedding vectors (one database transaction, tested). All processing
 is local; nothing is sent to third parties; no telemetry. Test only with people who agree. No real images,
 recordings or tokens are committed.
 

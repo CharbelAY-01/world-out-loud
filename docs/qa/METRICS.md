@@ -7,7 +7,8 @@ about real-world accuracy; real-camera, real-voice and real-user measurements ar
 REQUIRED at the end.
 
 **Hardware / runtime:** Windows 11 Pro, 8 logical CPUs, 32 GB RAM, **no GPU**; Python 3.11.9, torch 2.14.1+cpu,
-transformers 5.21.0, sentence-transformers 6.2.0, numpy 2.4.6, EasyOCR 1.7.2, faster-whisper 1.1.1 (CTranslate2 int8), FAISS 1.11.0; models warmed up
+transformers 5.21.0, sentence-transformers 6.2.0, numpy 2.4.6, EasyOCR 1.7.2, faster-whisper 1.1.1 (CTranslate2 int8), FAISS 1.11.0 (these runs predate ADR-013; the vector store is now
+PostgreSQL + pgvector with the same similarity scores, see `test_pgvector_ranking_matches_numpy_bruteforce`); models warmed up
 before timing (one warm-up call). Note: some runs overlapped with other CPU-heavy jobs (parallel frontend test
 runs), so latencies are conservative and vary ±30 %.
 

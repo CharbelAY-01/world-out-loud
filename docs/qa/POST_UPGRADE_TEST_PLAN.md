@@ -7,7 +7,7 @@ Results: [POST_UPGRADE_ACCEPTANCE_REPORT.md](POST_UPGRADE_ACCEPTANCE_REPORT.md).
 ## Test levels and commands (Windows PowerShell, repo root)
 | level | what it proves | command |
 |---|---|---|
-| Backend unit + integration (deterministic doubles) | API, DB/FAISS consistency, frame selection, answers/safety, retention, **WebRTC signaling + real aiortc peers**, call gating, HTTPS CA | `cd backend; .venv\Scripts\python -m pytest -q` |
+| Backend unit + integration (deterministic doubles) | API, PostgreSQL + pgvector (vector ranking, transactional deletes), frame selection, answers/safety, retention, **WebRTC signaling + real aiortc peers**, call gating, HTTPS CA | `cd backend; .venv\Scripts\python -m pytest -q` |
 | Backend real models | EasyOCR, RT-DETR/OWL-ViT, embeddings, Whisper on CPU | `cd backend; $env:HF_HUB_OFFLINE=1; .venv\Scripts\python -m pytest -q -o addopts=""` |
 | Static | lint, format, types (Windows + Linux targets) | `ruff check app tests ..\scripts; ruff format --check app tests; mypy app; mypy app --platform linux` |
 | WebRTC only | `test_webrtc.py` (7 tests, ~18 s, real UDP between Python peers) | `.venv\Scripts\python -m pytest tests\test_webrtc.py -q` |

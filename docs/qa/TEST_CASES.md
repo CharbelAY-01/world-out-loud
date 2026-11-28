@@ -19,7 +19,7 @@ step-by-step checklists. Result column reflects the latest run in this environme
 | 11 | search by time, object, OCR phrase; inspect evidence | `test_search_hybrid_by_text_and_object`, `test_frames_listing…`, dashboard E2E (filter "exit"/"door", drawer) | PASS |
 | 12 | disconnect, permission denied, mic muted, corrupt media, offline, empty index, missing model, ASR timeout | stream interrupted test, garbage-bytes test, `test_upload_validation`, `test_transcribe…` (422/415), `test_empty_memory`, mobile unit tests (permission denied, offline banner, ASR 503/504 states), dashboard offline banner | PASS (low-memory: NOT RUN) |
 | 13 | stop session → camera/mic released, cleanup | mobile E2E track spy (all tracks ended), `end` removes HLS (BUG-022 fix) | PASS |
-| 14 | delete session → media, rows, FAISS entries gone | `test_erase_session_removes_media_rows_and_vectors`, mobile E2E erase → 404 | PASS |
+| 14 | delete session → media, rows, pgvector embeddings gone (one transaction) | `test_erase_session_removes_media_rows_and_vectors`, mobile E2E erase → 404 | PASS |
 | 15 | no face recognition / no safety claims | `test_identity_refused…`, `test_safety_questions_never_get_safe`, unsafe-claim detector tests, memory eval 0/51 | PASS |
 | 16 | reload, routes, responsive, screen-reader semantics | E2E at 320/390/844 (mobile), 1440/1024/390 (dashboard), axe 0 violations, keyboard tests | PASS (automated); screen readers MANUAL |
 | 17 | automated suite + synthetic stream on CI without paid inference | `.github/workflows/ci.yml` | configured; GitHub run pending push |
@@ -31,7 +31,8 @@ noise (eval), small text (eval), similar layouts with different text (ROOM 204/S
 ("5 minutes ago"), stale memory, empty memory, prompt-injection sign, identity/emotion/safety traps, colour
 hallucination trap, EN/FR short and long questions, noisy speech (SNR 10 dB), garbage video bytes, corrupt and
 oversized uploads, path traversal attempts, cross-device access, revoked device with an open stream, index
-corruption and DB/FAISS mismatch, restart persistence. **Not covered yet:** large index (>10k frames) load test,
+corruption, pgvector ranking vs NumPy brute force, embedding-space/dimension isolation, transactional
+frame/session/retention deletes of vectors, restart persistence. **Not covered yet:** large index (>10k frames) load test,
 frame deletion *during* a query, real accents.
 
 ## M — Manual test checklists (MANUAL TEST REQUIRED)
