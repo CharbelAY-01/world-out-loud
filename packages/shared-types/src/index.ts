@@ -20,6 +20,16 @@ export interface PairingCodeOut {
   code: string;
   expires_at: string;
 }
+/** A phone asking to be paired without typing; the helper approves it on the dashboard. */
+export interface PairRequestOut {
+  id: string;
+  name: string;
+  created_at: string;
+  expires_at: string;
+  /** 3-digit confirmation number the phone says out loud. */
+  number: string;
+  status: "pending" | "approved" | "denied";
+}
 export interface DeviceOut {
   id: string;
   name: string;
@@ -377,6 +387,10 @@ export function createApiClient(opts: ApiClientOptions) {
     me: () => request<MeOut>("GET", "/api/v1/auth/me"),
     createPairingCode: () => request<PairingCodeOut>("POST", "/api/v1/devices/pairing-codes"),
     pair: (code: string, name: string) => request<TokenOut>("POST", "/api/v1/devices/pair", { code, name }),
+    pairRequests: () => request<PairRequestOut[]>("GET", "/api/v1/devices/pair-requests"),
+    approvePairRequest: (id: string) =>
+      request<void>("POST", `/api/v1/devices/pair-requests/${encodeURIComponent(id)}/approve`),
+    denyPairRequest: (id: string) => request<void>("POST", `/api/v1/devices/pair-requests/${encodeURIComponent(id)}/deny`),
     devices: () => request<DeviceOut[]>("GET", "/api/v1/devices"),
     unpairSelf: () => request<void>("DELETE", "/api/v1/devices/me"),
     revokeDevice: (id: string) => request<void>("DELETE", `/api/v1/devices/${id}`),
