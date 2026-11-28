@@ -15,7 +15,7 @@
   powershell -ExecutionPolicy Bypass -File scripts\windows\build-android.ps1
   powershell -ExecutionPolicy Bypass -File scripts\windows\build-android.ps1 -Server https://192.168.137.1:8443 -Install
 #>
-param([string]$Server, [switch]$Install, [switch]$Debug, [string]$Tools = "$env:USERPROFILE\dev")
+param([string]$Server, [switch]$Install, [switch]$Debug, [string]$Tools = "$env:USERPROFILE\dev", [string]$CaCert)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $App = "$Root\apps\mobile-flutter"
@@ -28,7 +28,8 @@ foreach ($p in @("$Tools\flutter\bin\flutter.bat", "$Tools\jdk-21\bin\java.exe",
 }
 
 # --- 1. trust: the public CA only
-$ca = "$Root\certs\share\WorldOutLoud-LocalDevCA.crt"
+# -CaCert: another copy of the PUBLIC CA certificate (e.g. from the main checkout when building in a worktree)
+$ca = if ($CaCert) { $CaCert } else { "$Root\certs\share\WorldOutLoud-LocalDevCA.crt" }
 if (-not (Test-Path $ca)) { throw "No local CA yet - run scripts\windows\setup-https.ps1 first" }
 $caText = Get-Content $ca -Raw
 if ($caText -match "PRIVATE KEY") { throw "Refusing: $ca contains a private key" }

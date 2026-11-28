@@ -9,8 +9,8 @@ phrases are produced by the app's own speech (Web Speech API) or announced by th
 > The app is a helper, not a mobility aid. It never says a path is "safe" and does not recognise faces.
 
 > **Two phone apps.** Sections 1–6 describe the **browser app** (`apps/mobile-pwa`, Ask AI button). The
-> installable **Android app** (`apps/mobile-flutter`) is **hands-free** — see
-> [Native Android app: hands-free journey](#native-android-app-hands-free-journey) at the end.
+> installable **Android app** (`apps/mobile-flutter`) is **voice-only** — see
+> [Native Android app: voice-only journey](#native-android-app-voice-only-journey) at the end.
 
 **Status of evidence.** All journeys below are exercised by automated tests with Chromium's fake camera and
 microphone (`apps/mobile-pwa/e2e/journey.spec.ts`, `e2e/call.spec.ts`, `e2e-integrated/demo.spec.ts`) and by
@@ -132,30 +132,88 @@ Record results (device, OS, browser versions, pass/fail, notes) in
 [WEBRTC_MANUAL_DEVICE_MATRIX.md](../qa/WEBRTC_MANUAL_DEVICE_MATRIX.md) and
 [ACCESSIBILITY_MANUAL_REPORT.md](../qa/ACCESSIBILITY_MANUAL_REPORT.md).
 
-## Native Android app: hands-free journey
-Phrases quoted from `apps/mobile-flutter/lib/src/l10n.dart` (English; French for every key). Evidence:
-`apps/mobile-flutter/test/app_test.dart` and `test/voice_test.dart` with a fake microphone and server —
-**not yet performed with TalkBack on the physical phone** (`MANUAL TEST REQUIRED`, matrix rows N1–N14).
+## Native Android app: voice-only journey
+Phrases quoted from `apps/mobile-flutter/lib/src/l10n.dart` (English; French for every key). The user never has
+to read the screen, find a button or type. Evidence: `apps/mobile-flutter/test/voice_flow_test.dart`,
+`test/app_test.dart` and `test/voice_test.dart` with a fake microphone, speaker and laptop — **not yet performed
+with TalkBack or by a blind tester on the physical phone** (`MANUAL TEST REQUIRED`, matrix rows N1–N14).
 
-1. **Setup (once):** language → *"Before you start"* (tick, *Accept and continue*; it now says the microphone
-   listens during assistance and that only short speech clips go to the laptop, not stored) → *"Obstacle
-   warnings"* (limits read first; *Turn on obstacle warnings* or *Not now*) → pairing code.
-2. **Start:** one very large *Start assistance* button. After the camera and microphone prompts the phone says
-   *"Camera connected. I am listening: just ask your question. Say help to hear what you can say."*
-3. **Asking:** just speak — *"What does that sign say?"*. A short vibration means "I heard you"; the status
-   banner reads *Listening* → *Hearing you…* → *Thinking…* (*"Still looking."* if it takes long) → *Speaking*;
-   the answer is spoken once from the loudspeaker. Coughs, claps and background noise are ignored without a word.
-4. **The big button** in the middle always does the obvious thing and says so to TalkBack (*"Listening. Pause
-   listening"*, *"Speaking. Stop talking"*, *"Thinking. Cancel"*, *"Listening paused. Listen again"*). Below it:
-   *Repeat*, *Speak to a person*, *Stop assistance* (confirmation, Cancel first).
-5. **By voice:** *repeat*, *pause*, *help*, *call my helper*, *accept* / *decline* (incoming call), *end call*,
-   *obstacle warnings on* / *off* (French: *répète*, *pause*, *aide*, *appelle mon aide*, *accepte* / *refuse*,
-   *raccroche*, *active* / *désactive les alertes d'obstacles*).
-6. **Calls:** during a call the microphone belongs to the call (*"On a call with your helper"*); after *End call*
-   the app listens again.
-7. **Obstacle warnings (if turned on):** three strong vibrations and *"Careful, something may be close ahead."*
-   (or *on your left / right*). They can miss things and can warn when nothing is there; they never say the way
-   is clear — keep using the cane or guide dog.
-8. **In a conversation with someone nearby,** say *pause* (or tap the big button): the app cannot tell your voice
-   from other voices.
+### 1. First launch: the helper approves the phone (no typing, nothing listened to)
+* The laptop address is built into the app (`build-android.ps1 -Server …`). The phone sends only a pairing
+  *request* with a name — no audio, no camera. It speaks, in English **and** French (each with its own voice,
+  because no language has been chosen yet): *"Hello, this is World Out Loud. Your helper needs to approve this
+  phone on the laptop. The number is 4 2 7."* / *"Bonjour, ici World Out Loud. …"*
+* Every ~20 s: *"Still waiting for your helper to approve this phone. The number is 4 2 7."*
+* On the laptop, **every dashboard page** shows a banner (it also rings and flashes the tab title):
+  *"New phone wants to connect — number 427 (My phone). Approve only if the phone says the same number."*
+  with **Approve** / **Deny**. Approving issues the device token (the same code path as code pairing); the phone
+  picks it up once: *"Your helper approved this phone."* Denied: *"Your helper did not approve this phone. Open the
+  app again to ask again."* After 10 minutes a request expires and the phone asks again with a new number.
+* Fallback (TalkBack users, a sighted helper, a build without the laptop address): *Use a pairing code instead*
+  shows the old 6-digit code form.
 
+### 2. Spoken setup (after approval; each question spoken and answered by voice; buttons still work)
+1. **Permissions** (first, because the microphone is needed to hear the answers): *"… Android will now ask to
+   allow them. If you use TalkBack, double-tap Allow; otherwise ask someone nearby."* Camera, microphone and
+   location are requested in one go. **Honest limit:** Android's permission dialogs need a tap — the app cannot
+   answer them by voice. If the microphone is refused: *"The microphone is not allowed, so I cannot hear your
+   answers. …"*
+2. **Language:** *"Say English,"* (English voice) *"ou dites Français."* (French voice). "English", "Français",
+   or simply answering in French ("Bonjour") chooses it.
+3. **Consent:** a short spoken summary — camera video and speech go to the helper's laptop; speech is turned
+   into text and not kept; some pictures are kept for a limited time; *"say erase my session at any time"*;
+   *"When paused, I still listen, but only for the word resume"*; not a replacement for the cane or guide dog;
+   never says something is safe — then *"Say I agree to start, or no to close."* "No" → *"All right. Nothing has
+   been shared. Goodbye. Open the app again if you change your mind."* (the microphone turns off).
+4. **Obstacle warnings:** *"Do you want spoken warnings when something may be close ahead? Say yes or no."*
+* An answer that is not understood: *"Sorry, I did not catch that."* + the short question again. Silence: the
+  question is repeated every ~20 s (a few times, then it waits quietly). "Repeat" / "help" repeat the question.
+* The screen shows the question being asked in large text (*"Listening for your answer"*) for a sighted helper.
+
+### 3. Every time the app opens: assistance starts by itself
+When the app opens or comes back to the foreground, assistance starts without a tap and says *"Ready. Ask me
+anything."* (the large *Start assistance* button remains as a fallback). Then just speak: *"What does that sign
+say?"* — a short vibration means "I heard you", the answer is spoken once.
+
+### 4. Voice commands (EN / FR)
+| Say | French | What happens |
+|---|---|---|
+| help, what can I say | aide | short list of commands |
+| repeat | répète | last answer again |
+| pause, stop listening | pause, arrête d'écouter | stops answering; **still listens, only for "resume"** |
+| resume, continue, I'm back, wake up, listen again | reprends, continue, je suis là, réveille-toi | listening again |
+| stop assistance, goodbye, close the app | arrête l'assistance, au revoir | camera + microphone off; *"Open the app again to restart."* Nothing listens while stopped |
+| speak French / in English please | parle français / parle anglais | switches, confirmed in the new language |
+| speak slower / faster | parle plus lentement / plus vite | speech rate within the app's bounds |
+| erase my session, delete my data | efface ma session, efface mes données | *"Say yes to erase everything from this session, or no."* |
+| status, what's happening | état, qu'est-ce qui se passe | one sentence: connection, listening, warnings, call, language |
+| where am I, where is my location, my position | où suis-je, c'est où ici, ma position | street / area with honest GPS accuracy, then one sentence of what the camera sees |
+| call my helper · accept / decline · end call | appelle mon aide · accepte / refuse · raccroche | calls |
+| obstacle warnings on / off | active / désactive les alertes d'obstacles | |
+| keep checking, stop | continue de vérifier, arrête | re-checks the way for a minute |
+Whole-sentence matching keeps questions with the AI: *"what's in front of me"*, *"read the sign"*, *"where is the
+door"* still go to the AI.
+
+### 5. Every state change is heard
+Connection lost / restored, microphone blocked or lost, calls (incoming, connected, ended, missed), pause and
+resume, stop, language and speed changes, settings switches, erase results, *"Found the laptop again."* when the
+laptop's address changed. Status messages can be turned off in Settings only if the screen reader already reads
+them.
+
+### 6. Privacy notes (honest)
+* **Pause is not "microphone off".** While paused the phone still sends short speech clips to the laptop to be
+  transcribed, only to recognise *resume* / *stop assistance*; nothing else is answered and nothing is stored.
+  To turn the microphone off, say *stop assistance*.
+* Nothing is listened to before the helper approves the phone, and nothing listens after *stop assistance* or
+  a "no" to the consent.
+
+### 7. When the laptop's address changes (hotspots)
+On start, and when the laptop does not answer, the phone tries the saved address, then the built-in one, then
+every address of its own Wi-Fi network (/24) on port 8443, accepting only a server whose certificate is signed by
+the bundled local CA and whose `/health` answers. It keeps its token and says *"Found the laptop again."*
+**Known limit:** WebRTC video does not work when the test phone **itself** is the hotspot (Android only offers the
+mobile-data ICE candidate); use another phone's hotspot or a Wi-Fi router.
+
+### 8. Still true
+Calls use the microphone exclusively; obstacle warnings (three vibrations, *"Careful, something may be close
+ahead."*) can miss things and never say the way is clear; in a conversation with someone nearby, say *pause*.
