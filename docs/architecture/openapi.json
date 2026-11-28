@@ -892,6 +892,25 @@
             }
           },
           {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 120
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Free text over OCR text and object labels (full-text + fuzzy)",
+              "title": "Q"
+            },
+            "description": "Free text over OCR text and object labels (full-text + fuzzy)"
+          },
+          {
             "name": "min_sharpness",
             "in": "query",
             "required": false,
@@ -1624,7 +1643,7 @@
         "properties": {
           "audio": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "Audio"
           },
           "language": {
@@ -1643,7 +1662,7 @@
         "properties": {
           "file": {
             "type": "string",
-            "format": "binary",
+            "contentMediaType": "application/octet-stream",
             "title": "File"
           }
         },
@@ -2479,7 +2498,8 @@
             "type": "string",
             "enum": [
               "voice",
-              "text"
+              "text",
+              "guide"
             ],
             "title": "Input Mode",
             "default": "text"
@@ -2989,6 +3009,11 @@
           "model": {
             "type": "string",
             "title": "Model"
+          },
+          "noise_only": {
+            "type": "boolean",
+            "title": "Noise Only",
+            "default": false
           }
         },
         "type": "object",
@@ -3025,6 +3050,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",

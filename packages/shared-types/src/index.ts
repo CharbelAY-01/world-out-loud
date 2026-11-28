@@ -393,6 +393,7 @@ export function createApiClient(opts: ApiClientOptions) {
       end?: string;
       label?: string;
       text?: string;
+      q?: string; // free text over OCR text + object labels (PostgreSQL full-text + trigram)
       min_sharpness?: number;
       cursor?: string | null;
       limit?: number;
