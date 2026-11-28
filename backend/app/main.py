@@ -176,6 +176,27 @@ async def _retention_loop(st: AppState) -> None:
             logger.exception("retention sweep failed")
 
 
+def quiet_connection_resets(loop: asyncio.AbstractEventLoop) -> None:
+    """Windows reports every socket the other side closed first (a phone leaving, a WebRTC check that is no
+    longer needed) as ``ConnectionResetError`` in ``_call_connection_lost``. Nothing is lost: log it at debug
+    level instead of as an ERROR with a traceback, so real errors stay visible."""
+    previous = loop.get_exception_handler()
+
+    def handler(lp: asyncio.AbstractEventLoop, context: dict[str, object]) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, ConnectionResetError) and "_call_connection_lost" in str(
+            context.get("message", "")
+        ):
+            logger.debug("peer closed the connection first: %s", exc)
+            return
+        if previous is not None:
+            previous(lp, context)
+        else:
+            lp.default_exception_handler(context)
+
+    loop.set_exception_handler(handler)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     s = settings or get_settings()
     configure_logging()
@@ -183,6 +204,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         st = build_state(s)
+        quiet_connection_resets(asyncio.get_running_loop())
         st.bus.bind(asyncio.get_running_loop())
         set_state(st)
         st.processor.start()
