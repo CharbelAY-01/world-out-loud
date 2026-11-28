@@ -50,6 +50,27 @@ COLOURS = re.compile(
 )
 
 
+def _fresh_eval_database(app_url: str) -> str:
+    """An empty, throw-away database next to the app's one (never the user's memory database).
+    ``WOL_EVAL_DATABASE_URL`` overrides it; default: database ``wol_eval`` on the same server."""
+    import os
+
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.pool import NullPool
+
+    url = make_url(os.environ.get("WOL_EVAL_DATABASE_URL") or make_url(app_url).set(database="wol_eval"))
+    name = url.database
+    if not name or name == make_url(app_url).database:
+        raise SystemExit("the evaluation needs its own database (WOL_EVAL_DATABASE_URL)")
+    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    with admin.connect() as c:
+        c.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        c.execute(text(f'CREATE DATABASE "{name}"'))
+    admin.dispose()
+    return url.render_as_string(hide_password=False)
+
+
 def eval_memory(save: Any, wilson: Any, pct: Any) -> None:
     from generate import SCENES, render
 
@@ -63,7 +84,13 @@ def eval_memory(save: Any, wilson: Any, pct: Any) -> None:
     from app.workers.frame_processor import FrameTask
 
     by_id = {s.id: s for s in SCENES}
-    st = build_state(Settings(data_dir=Path(tempfile.mkdtemp()), admin_password=secrets.token_urlsafe(12)))
+    st = build_state(
+        Settings(
+            data_dir=Path(tempfile.mkdtemp()),
+            admin_password=secrets.token_urlsafe(12),
+            database_url=_fresh_eval_database(Settings().db_url),
+        )
+    )
     ret_rows: list[dict[str, Any]] = []
     ans_rows: list[dict[str, Any]] = []
     for walk, scenes in WALKS.items():
