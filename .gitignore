@@ -5,12 +5,9 @@
 *.pem
 *.key
 /certs/
-# --- runtime data (frames, recordings, DB, indices, generated passwords) ---
+# --- runtime data (frames, recordings, generated passwords; the database lives in a Docker volume) ---
 /data/
 .smoke/
-*.sqlite3
-*.sqlite3-*
-*.faiss
 # --- python ---
 .venv/
 __pycache__/

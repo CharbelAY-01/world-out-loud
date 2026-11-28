@@ -18,7 +18,6 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select
 
 from app.api import routes_auth, routes_questions, routes_rtc, routes_sessions, routes_system
 from app.auth.security import RateLimiter, hash_password
@@ -27,7 +26,7 @@ from app.core.events import EventBus
 from app.core.logging import configure_logging
 from app.core.media import MediaStore
 from app.database.base import db_session, init_engine
-from app.models.orm import EmbeddingRecord, StreamSession
+from app.models.orm import StreamSession
 from app.services.answering import AnswerService
 from app.services.container import AIServices
 from app.services.embeddings.vector_store import VectorStore
@@ -86,13 +85,8 @@ def build_state(s: Settings) -> AppState:
     init_engine(s.db_url)
     run_migrations(s.db_url)
     media = MediaStore(s.media_dir)
-    vectors = VectorStore(s.index_dir)
+    vectors = VectorStore()  # pgvector: vectors live in the embeddings table, nothing to load or reconcile
     services = AIServices(s, vectors)
-    with db_session() as db:
-        for modality, space, dim in db.execute(
-            select(EmbeddingRecord.modality, EmbeddingRecord.space, EmbeddingRecord.dim).distinct()
-        ).all():
-            vectors.get(modality, space, dim).reconcile(db)
     bus = EventBus()
     proactive = ProactiveEngine(
         ProactiveConfig(
@@ -172,9 +166,7 @@ async def _retention_loop(st: AppState) -> None:
 
             def sweep() -> None:
                 with db_session() as db:
-                    rep = purge_expired(
-                        db, st.media, st.vectors, get_retention_hours(db, st.settings.retention_hours)
-                    )
+                    rep = purge_expired(db, st.media, get_retention_hours(db, st.settings.retention_hours))
                     cleanup_orphans(db, st.media)
                     if rep.frames or rep.sessions:
                         st.bus.publish("retention_purge", audience="admin", **rep.as_dict())

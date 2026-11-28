@@ -45,11 +45,13 @@ def health() -> dict[str, Any]:
 
 
 @router.get("/api/v1/models")
-def models(_: Principal = Depends(admin), st: AppState = Depends(state)) -> dict[str, Any]:
+def models(
+    db: Session = Depends(get_db), _: Principal = Depends(admin), st: AppState = Depends(state)
+) -> dict[str, Any]:
     return {
         "runtime": st.services.runtime(),
         "models": st.services.registry.describe(),
-        "vector_indices": st.vectors.describe(),
+        "vector_indices": st.vectors.describe(db),  # per embedding space, counted in PostgreSQL
     }
 
 
@@ -85,24 +87,9 @@ def diagnostics(
             .limit(10)
         )
     ]
-    consistency = []
-    for idx in list(st.vectors.indices.values()):
-        n_db = (
-            db.scalar(
-                select(func.count())
-                .select_from(EmbeddingRecord)
-                .where(EmbeddingRecord.modality == idx.modality, EmbeddingRecord.space == idx.space)
-            )
-            or 0
-        )
-        consistency.append(
-            {
-                "index": f"{idx.modality}:{idx.space}",
-                "db": n_db,
-                "faiss": idx.count,
-                "consistent": n_db == idx.count,
-            }
-        )
+    # pgvector integrity per space: every embedding row holds a vector of its declared dimension.
+    # "faiss" is kept as an alias of "vectors" so older dashboards keep working.
+    consistency = [{**v, "faiss": v["vectors"]} for v in st.vectors.verify(db)]
     disk = shutil.disk_usage(st.settings.data_dir)
     live = {sid: st.streams.status(sid) for sid in list(st.streams.live)}
     return {

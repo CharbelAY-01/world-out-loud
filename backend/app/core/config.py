@@ -6,6 +6,7 @@ import secrets
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import quote
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -22,7 +23,9 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "demo"] = "dev"
     data_dir: Path = REPO_ROOT / "data"
-    database_url: str | None = None  # defaults to sqlite in data_dir
+    # PostgreSQL 17 + pgvector (compose service "db"). Default: the compose db published on this computer.
+    database_url: str | None = None
+    db_password: str = "wol"  # noqa: S105 - local dev default (WOL_DB_PASSWORD, shared with compose.yaml)
 
     # --- security ---
     secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(32))
@@ -129,22 +132,20 @@ class Settings(BaseSettings):
 
     @property
     def db_url(self) -> str:
-        return self.database_url or f"sqlite:///{(self.data_dir / 'wol.sqlite3').as_posix()}"
+        return self.database_url or (
+            f"postgresql+psycopg://wol:{quote(self.db_password, safe='')}@127.0.0.1:15432/wol"
+        )
 
     @property
     def media_dir(self) -> Path:
         return self.data_dir / "media"
 
     @property
-    def index_dir(self) -> Path:
-        return self.data_dir / "indices"
-
-    @property
     def hls_dir(self) -> Path:
         return self.data_dir / "hls"
 
     def ensure_dirs(self) -> None:
-        for d in (self.data_dir, self.media_dir, self.index_dir, self.hls_dir):
+        for d in (self.data_dir, self.media_dir, self.hls_dir):
             d.mkdir(parents=True, exist_ok=True)
 
 

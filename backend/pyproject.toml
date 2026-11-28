@@ -11,12 +11,13 @@ dependencies = [
   "pydantic-settings==2.9.1",
   "sqlalchemy==2.0.40",
   "alembic==1.15.2",
+  "psycopg[binary]==3.3.9",  # PostgreSQL driver (postgresql+psycopg://)
+  "pgvector==0.5.1",  # SQLAlchemy Vector type for the pgvector extension
   "python-multipart==0.0.32",
   "numpy==2.4.6",
   "opencv-python-headless==4.10.0.84",
   "pillow==13.0.0",
   "imagehash==4.3.2",
-  "faiss-cpu==1.11.0",
   "imageio-ffmpeg==0.6.0",
   "cryptography==50.0.2",
   "httpx==0.28.1",
@@ -83,4 +84,6 @@ testpaths = ["tests"]
 markers = [
   "ml: requires heavy ML dependencies and downloaded model weights (optional/manual job)",
 ]
+# The tests need PostgreSQL + pgvector: WOL_TEST_DATABASE_URL, default the compose db
+# (postgresql+psycopg://wol:wol@127.0.0.1:15432/wol_test, created automatically). Start it: docker compose up -d db
 addopts = "-m 'not ml'"

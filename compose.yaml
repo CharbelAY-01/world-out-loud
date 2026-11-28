@@ -1,13 +1,37 @@
 # World Out Loud in Docker (CPU). Usage: docs/setup/DOCKER.md
 #   docker compose up -d --build        then open https://localhost:8443/dashboard/
+#   docker compose up -d db             database only (for a native Windows server / the tests)
 name: world-out-loud # shown under this name in Docker Desktop
 
 services:
+  db:
+    # PostgreSQL 17 + pgvector: the single multimedia database (relational rows, full-text, trigram, vectors)
+    image: pgvector/pgvector:0.8.0-pg17
+    container_name: world-out-loud-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wol
+      POSTGRES_DB: wol
+      POSTGRES_PASSWORD: ${WOL_DB_PASSWORD:-wol}
+    ports:
+      - "127.0.0.1:15432:5432" # this computer only (a native Windows server and the tests connect here)
+    volumes:
+      - wol-pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wol -d wol"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
   server:
     build: .
     image: world-out-loud:local
     container_name: world-out-loud
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     ports:
       - "8443:8443"
     env_file:
@@ -15,13 +39,14 @@ services:
         required: false
     environment:
       WOL_PRELOAD_MODELS: "true"
+      WOL_DATABASE_URL: "postgresql+psycopg://wol:${WOL_DB_PASSWORD:-wol}@db:5432/wol"
       # GPU vision model runs on the Windows host (scripts/windows/start-vlm-gpu.ps1); the container reaches it here.
       # Without it, answers fall back to the evidence-only mode (OCR + objects), as on any CPU-only setup.
       WOL_VLM_LLAMACPP_URL: "http://host.docker.internal:8090"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
-      - wol-data:/data # database, remembered frames, indices (retention rules still apply)
+      - wol-data:/data # remembered frames, HLS segments (retention rules still apply); the database is in wol-pg
       - wol-models:/models # Hugging Face model downloads, kept between restarts
       # ONLY the server certificate + its key, read-only. The local CA's private key (certs/ca) is never mounted.
       - type: bind
@@ -38,5 +63,6 @@ services:
           create_host_path: false
 
 volumes:
+  wol-pg:
   wol-data:
   wol-models:

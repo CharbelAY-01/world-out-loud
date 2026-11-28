@@ -8,11 +8,10 @@ import time
 from typing import Any
 
 import numpy as np
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
-from app.models.orm import EmbeddingRecord, Frame
+from app.models.orm import Frame
 from app.services.detection.engine import CombinedDetector, DetectionResult
 from app.services.embeddings.embedders import HashingTextEmbedder, TextEmbedder, l2n
 from app.services.embeddings.vector_store import VectorStore
@@ -200,74 +199,38 @@ class AIServices:
         return self.hashing
 
     def index_frame(self, db: Session, frame: Frame, bgr: np.ndarray, document: str) -> list[str]:
-        """Compute and persist embeddings for a frame (DB row + FAISS). Returns the spaces written."""
-        written: list[str] = []
-        pending: list[tuple[EmbeddingRecord, np.ndarray]] = []
+        """Compute embeddings for a frame and stage them (pgvector rows) in the caller's transaction, so they
+        are committed - or rolled back - together with the frame. Returns the spaces written."""
+        pending: list[tuple[str, str, np.ndarray]] = []
         emb = self.active_text_embedder()
         t0 = time.perf_counter()
         vec = emb.encode([document])[0]
         if emb is not self.hashing:
             self.text_emb.record((time.perf_counter() - t0) * 1000.0)
-        pending.append(
-            (
-                EmbeddingRecord(
-                    frame_id=frame.id,
-                    modality="text",
-                    space=emb.space,
-                    dim=emb.dim,
-                    vector=vec.astype(np.float32).tobytes(),
-                ),
-                vec,
-            )
-        )
+        pending.append(("text", emb.space, vec))
         if self.clip.status != "disabled":
             try:
                 clip = self.clip.get()
                 t1 = time.perf_counter()
                 ivec = clip.encode_images([bgr])[0]
                 self.clip.record((time.perf_counter() - t1) * 1000.0)
-                pending.append(
-                    (
-                        EmbeddingRecord(
-                            frame_id=frame.id,
-                            modality="image",
-                            space=clip.space,
-                            dim=clip.dim,
-                            vector=ivec.astype(np.float32).tobytes(),
-                        ),
-                        ivec,
-                    )
-                )
+                pending.append(("image", clip.space, ivec))
             except ModelUnavailable:
                 pass
-        for rec, _ in pending:
-            db.add(rec)
-        db.flush()  # assigns vector ids
-        for rec, v in pending:
-            idx = self.vectors.get(rec.modality, rec.space, rec.dim)
-            idx.add([rec.vector_id], v[None, :])
-            idx.save()
-            written.append(f"{rec.modality}:{rec.space}")
+        written: list[str] = []
+        for modality, space, v in pending:
+            self.vectors.add(db, frame.id, modality, space, v)
+            written.append(f"{modality}:{space}")
+        db.flush()
         return written
 
     def _scores(
         self, db: Session, modality: str, space: str, dim: int, qvec: np.ndarray, frame_ids: set[str]
     ) -> dict[str, float]:
-        idx = self.vectors.find(modality, space)
-        if idx is None or idx.count == 0:
+        """Similarity (inner product of L2-normalised vectors = 1 - cosine distance) per candidate frame."""
+        if not frame_ids:
             return {}
-        hits = idx.search(qvec, k=max(50, min(idx.count, 2000)))
-        if not hits:
-            return {}
-        by_vid = dict(hits)
-        rows = db.execute(
-            select(EmbeddingRecord.vector_id, EmbeddingRecord.frame_id).where(
-                EmbeddingRecord.vector_id.in_(list(by_vid)),
-                EmbeddingRecord.space == space,
-                EmbeddingRecord.modality == modality,
-            )
-        ).all()
-        return {fid: by_vid[vid] for vid, fid in rows if fid in frame_ids}
+        return dict(self.vectors.search(db, modality, space, dim, qvec, frame_ids))
 
     def semantic_text_scores(self, db: Session, query: str, frame_ids: set[str]) -> dict[str, float]:
         emb = self.active_text_embedder()
