@@ -1,10 +1,11 @@
-"""Retention and erasure. Deletes media files, relational rows and FAISS vectors consistently.
+"""Retention and erasure. Deletes media files, relational rows and embedding vectors consistently.
 
 Order of operations for every deletion:
-1. collect frame ids, media paths and vector ids;
-2. delete DB rows in one transaction (cascades to OCR/detections/embeddings/evidence links);
-3. after commit, remove vectors from FAISS and media files from disk.
-If step 3 is interrupted, startup reconciliation (vector index) and ``cleanup_orphans`` repair it.
+1. collect frame ids and media paths, count the frames' vectors;
+2. delete the frame rows in ONE PostgreSQL transaction - the FK cascade removes their OCR spans, detections,
+   evidence links and pgvector embeddings in that same transaction (nothing to reconcile afterwards);
+3. after commit, remove the media files from disk.
+If step 3 is interrupted, ``cleanup_orphans`` (retention sweep) removes the leftover files.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.media import MediaStore
@@ -27,7 +28,6 @@ from app.models.orm import (
     Query,
     StreamSession,
 )
-from app.services.embeddings.vector_store import VectorStore
 
 logger = logging.getLogger("wol.retention")
 
@@ -63,66 +63,64 @@ def set_retention_hours(db: Session, hours: float) -> None:
         row.value = hours
 
 
-def _delete_frames(
-    db: Session, frame_ids: list[str], media: MediaStore, vectors: VectorStore
-) -> DeletionReport:
+def _stage_frame_delete(db: Session, frame_ids: list[str]) -> tuple[DeletionReport, list[str]]:
+    """Delete frame rows inside the caller's open transaction (not committed here). The FK cascade removes
+    the frames' OCR spans, detections and pgvector embeddings in the same transaction. Returns the report and
+    the media paths to remove once the transaction has committed."""
     rep = DeletionReport()
     if not frame_ids:
-        return rep
+        return rep, []
     rows = db.execute(select(Frame.path_original, Frame.path_enhanced).where(Frame.id.in_(frame_ids))).all()
-    vec_rows = [
-        (int(v), m, s)
-        for v, m, s in db.execute(
-            select(EmbeddingRecord.vector_id, EmbeddingRecord.modality, EmbeddingRecord.space).where(
-                EmbeddingRecord.frame_id.in_(frame_ids)
-            )
-        ).all()
-    ]
+    rep.vectors = int(
+        db.scalar(
+            select(func.count()).select_from(EmbeddingRecord).where(EmbeddingRecord.frame_id.in_(frame_ids))
+        )
+        or 0
+    )
     db.execute(delete(Frame).where(Frame.id.in_(frame_ids)))
-    db.commit()
-    vectors.remove_vector_ids(vec_rows)
-    for po, pe in rows:
-        for p in (po, pe):
-            if p:
-                media.delete(p)
-                rep.files += 1
     rep.frames = len(frame_ids)
-    rep.vectors = len(vec_rows)
-    return rep
+    paths = [p for po, pe in rows for p in (po, pe) if p]
+    rep.files = len(paths)
+    return rep, paths
 
 
-def erase_session(
-    db: Session, session_id: str, media: MediaStore, vectors: VectorStore, actor: str
-) -> DeletionReport:
+def _remove_files(media: MediaStore, paths: list[str]) -> None:
+    for p in paths:
+        media.delete(p)
+
+
+def erase_session(db: Session, session_id: str, media: MediaStore, actor: str) -> DeletionReport:
+    """Erase My Session: frames, vectors, Q&A, notices and the session row go in ONE transaction."""
     frame_ids = list(db.scalars(select(Frame.id).where(Frame.session_id == session_id)))
-    rep = _delete_frames(db, frame_ids, media, vectors)
+    rep, paths = _stage_frame_delete(db, frame_ids)
     rep.queries = len(list(db.scalars(select(Query.id).where(Query.session_id == session_id))))
     db.execute(delete(StreamSession).where(StreamSession.id == session_id))
+    rep.sessions = 1
     db.add(AuditLog(actor=actor, action="erase_session", target=session_id, detail=rep.as_dict()))
     db.commit()
+    _remove_files(media, paths)
     media.delete_session(session_id)
-    rep.sessions = 1
     logger.info("erased session", extra={"extra_fields": rep.as_dict()})
     return rep
 
 
-def delete_frame(
-    db: Session, frame_id: str, media: MediaStore, vectors: VectorStore, actor: str
-) -> DeletionReport:
-    rep = _delete_frames(db, [frame_id], media, vectors)
+def delete_frame(db: Session, frame_id: str, media: MediaStore, actor: str) -> DeletionReport:
+    rep, paths = _stage_frame_delete(db, [frame_id])
     db.add(AuditLog(actor=actor, action="delete_frame", target=frame_id, detail=rep.as_dict()))
     db.commit()
+    _remove_files(media, paths)
     return rep
 
 
 def purge_expired(
-    db: Session, media: MediaStore, vectors: VectorStore, hours: float, now: datetime | None = None
+    db: Session, media: MediaStore, hours: float, now: datetime | None = None
 ) -> DeletionReport:
-    """Delete frames, Q&A and notices older than the retention window; also ended empty sessions."""
+    """Delete frames (with their vectors), Q&A and notices older than the retention window, and ended empty
+    sessions - all in one transaction; media files are removed after the commit."""
     now = now or datetime.now(UTC)
     cutoff = now - timedelta(hours=hours)
     frame_ids = list(db.scalars(select(Frame.id).where(Frame.last_seen_at < cutoff)))
-    rep = _delete_frames(db, frame_ids, media, vectors)
+    rep, paths = _stage_frame_delete(db, frame_ids)
     old_q = list(db.scalars(select(Query.id).where(Query.created_at < cutoff)))
     if old_q:
         db.execute(delete(Query).where(Query.id.in_(old_q)))
@@ -135,12 +133,13 @@ def purge_expired(
             )
         )
     )
+    removed_sessions: list[str] = []
     for sid in stale:
         has = db.scalar(select(Frame.id).where(Frame.session_id == sid).limit(1))
         if has is None:
             db.execute(delete(StreamSession).where(StreamSession.id == sid))
-            media.delete_session(sid)
-            rep.sessions += 1
+            removed_sessions.append(sid)
+    rep.sessions = len(removed_sessions)
     rep.queries = len(old_q)
     if rep.frames or rep.queries or rep.sessions:
         db.add(
@@ -152,6 +151,9 @@ def purge_expired(
             )
         )
     db.commit()
+    _remove_files(media, paths)
+    for sid in removed_sessions:
+        media.delete_session(sid)
     return rep
 
 

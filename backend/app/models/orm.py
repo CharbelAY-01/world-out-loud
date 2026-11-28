@@ -1,6 +1,8 @@
-"""Relational schema of the multimedia memory database.
+"""Schema of the multimedia memory database (PostgreSQL 17 + pgvector).
 
-See docs/architecture/DATA_MODEL.md for the ERD. All timestamps are UTC.
+See docs/architecture/DATA_MODEL.md for the ERD. All timestamps are ``timestamptz`` in UTC, JSON columns are
+JSONB, frame text is indexed for full-text (generated ``tsvector``) and fuzzy (trigram) search, and the
+embedding vectors live in the same database as pgvector ``vector`` values.
 """
 
 from __future__ import annotations
@@ -9,21 +11,25 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+import numpy as np
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
-    JSON,
     Boolean,
+    Computed,
     Float,
     ForeignKey,
     Index,
     Integer,
-    LargeBinary,
     String,
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, UTCDateTime, utcnow
+
+FRAME_TSV_EXPR = "to_tsvector('simple'::regconfig, coalesce(text_content, '') || ' ' || coalesce(labels, ''))"
 
 
 def new_id() -> str:
@@ -98,15 +104,21 @@ class Frame(Base):
     novelty: Mapped[float] = mapped_column(Float)
     text_score: Mapped[float] = mapped_column(Float, default=0.0)
     phash: Mapped[str] = mapped_column(String(32))
-    quality_flags: Mapped[list[str]] = mapped_column(JSON, default=list)
-    enhancement_ops: Mapped[list[str]] = mapped_column(JSON, default=list)
+    quality_flags: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    enhancement_ops: Mapped[list[str]] = mapped_column(JSONB, default=list)
     selection_reason: Mapped[str] = mapped_column(String(40))
     text_content: Mapped[str] = mapped_column(Text, default="")  # normalised OCR text (searchable)
     labels: Mapped[str] = mapped_column(Text, default="")  # space-separated labels (searchable)
     faces_blurred: Mapped[int] = mapped_column(Integer, default=0)
     analysis_status: Mapped[str] = mapped_column(String(16), default="pending")  # pending|done|failed
     analysis_ms: Mapped[float | None] = mapped_column(Float)
-    provenance: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    provenance: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    # full-text document over OCR text + labels; 'simple' config because the text is EN and FR
+    search_tsv: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(FRAME_TSV_EXPR, persisted=True),
+        deferred=True,
+    )
     session: Mapped[StreamSession] = relationship(back_populates="frames")
     ocr_spans: Mapped[list[OcrSpan]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
     detections: Mapped[list[Detection]] = relationship(cascade="all, delete-orphan", passive_deletes=True)
@@ -114,7 +126,17 @@ class Frame(Base):
         cascade="all, delete-orphan", passive_deletes=True
     )
 
-    __table_args__ = (Index("ix_frames_session_time", "session_id", "captured_at"),)
+    __table_args__ = (
+        Index("ix_frames_session_time", "session_id", "captured_at"),
+        Index("ix_frames_last_seen_at", "last_seen_at"),
+        Index("ix_frames_search_tsv", "search_tsv", postgresql_using="gin"),
+        Index(
+            "ix_frames_text_trgm",
+            "text_content",
+            postgresql_using="gin",
+            postgresql_ops={"text_content": "gin_trgm_ops"},
+        ),
+    )
 
 
 class OcrSpan(Base):
@@ -124,7 +146,7 @@ class OcrSpan(Base):
     text: Mapped[str] = mapped_column(Text)
     normalized: Mapped[str] = mapped_column(Text, index=True)
     confidence: Mapped[float | None] = mapped_column(Float)
-    bbox: Mapped[list[float]] = mapped_column(JSON)  # [x0,y0,x1,y1] normalised 0..1
+    bbox: Mapped[list[float]] = mapped_column(JSONB)  # [x0,y0,x1,y1] normalised 0..1
     language: Mapped[str | None] = mapped_column(String(8))
     image_variant: Mapped[str] = mapped_column(String(10), default="original")
     model: Mapped[str] = mapped_column(String(80))
@@ -136,12 +158,17 @@ class Detection(Base):
     frame_id: Mapped[str] = mapped_column(ForeignKey("frames.id", ondelete="CASCADE"), index=True)
     label: Mapped[str] = mapped_column(String(60), index=True)
     score: Mapped[float] = mapped_column(Float)
-    bbox: Mapped[list[float]] = mapped_column(JSON)
+    bbox: Mapped[list[float]] = mapped_column(JSONB)
     model: Mapped[str] = mapped_column(String(80))
 
 
 class EmbeddingRecord(Base):
-    """Maps a FAISS vector id to a frame. The vector is stored too so indices can be rebuilt."""
+    """One L2-normalised embedding of a frame, stored as a pgvector ``vector``.
+
+    The column has no fixed dimension because text and image spaces differ; ``dim`` and ``space`` are
+    always part of the search filter, so vectors of different spaces are never compared. Deleting a frame
+    deletes its vectors in the same transaction (FK cascade).
+    """
 
     __tablename__ = "embeddings"
     vector_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -149,10 +176,13 @@ class EmbeddingRecord(Base):
     modality: Mapped[str] = mapped_column(String(10))  # text|image
     space: Mapped[str] = mapped_column(String(120))  # embedding space id (model), never mixed
     dim: Mapped[int] = mapped_column(Integer)
-    vector: Mapped[bytes] = mapped_column(LargeBinary)
+    vector: Mapped[np.ndarray] = mapped_column(Vector())
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
-    __table_args__ = (UniqueConstraint("frame_id", "modality", "space"),)
+    __table_args__ = (
+        UniqueConstraint("frame_id", "modality", "space"),
+        Index("ix_embeddings_space", "modality", "space", "dim"),
+    )
 
 
 class Query(Base):
@@ -185,8 +215,8 @@ class Answer(Base):
     intent: Mapped[str] = mapped_column(String(24))
     abstained: Mapped[bool] = mapped_column(Boolean, default=False)
     confidence: Mapped[float] = mapped_column(Float, default=0.0)
-    reasons: Mapped[list[str]] = mapped_column(JSON, default=list)
-    timings: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    reasons: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    timings: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
     query: Mapped[Query] = relationship(back_populates="answer")
     evidence: Mapped[list[AnswerEvidence]] = relationship(
         cascade="all, delete-orphan", passive_deletes=True, order_by="AnswerEvidence.rank"
@@ -200,7 +230,7 @@ class AnswerEvidence(Base):
     frame_id: Mapped[str | None] = mapped_column(ForeignKey("frames.id", ondelete="SET NULL"))
     rank: Mapped[int] = mapped_column(Integer)
     score: Mapped[float] = mapped_column(Float)
-    breakdown: Mapped[dict[str, float]] = mapped_column(JSON, default=dict)
+    breakdown: Mapped[dict[str, float]] = mapped_column(JSONB, default=dict)
     frame_time: Mapped[datetime | None] = mapped_column(UTCDateTime)
     used_text: Mapped[str | None] = mapped_column(Text)
 
@@ -242,7 +272,7 @@ class ProcessingJob(Base):
 class AppSetting(Base):
     __tablename__ = "app_settings"
     key: Mapped[str] = mapped_column(String(60), primary_key=True)
-    value: Mapped[Any] = mapped_column(JSON)
+    value: Mapped[Any] = mapped_column(JSONB)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
 
@@ -253,4 +283,4 @@ class AuditLog(Base):
     actor: Mapped[str] = mapped_column(String(60))
     action: Mapped[str] = mapped_column(String(60))
     target: Mapped[str | None] = mapped_column(String(80))
-    detail: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    detail: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)

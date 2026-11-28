@@ -168,7 +168,7 @@ def erase(
     st.streams.stop(session_id, remove_files=True)
     close_rtc(st, session_id, "session_erased")
     st.processor.forget_session(session_id)
-    rep = erase_session(db, session_id, st.media, st.vectors, p.actor)
+    rep = erase_session(db, session_id, st.media, p.actor)
     st.bus.publish("session_erased", session_id=session_id, audience="admin", **rep.as_dict())
     return DeletionOut(**rep.as_dict())
 
@@ -291,7 +291,10 @@ def _frame_query(
     label: str | None,
     text: str | None,
     min_sharpness: float | None,
+    q: str | None = None,
 ) -> Any:
+    from app.core.text import normalize
+
     stmt = select(Frame).join(StreamSession, StreamSession.id == Frame.session_id)
     if p.role == "device":
         stmt = stmt.where(StreamSession.device_id == p.device_id)
@@ -305,15 +308,28 @@ def _frame_query(
         terms = keyword_search_terms(label)
         stmt = stmt.where(Frame.id.in_(select(Detection.frame_id).where(Detection.label.in_(terms))))
     if text:
-        from app.core.text import normalize
-
         n = normalize(text)
-        stmt = stmt.where(
-            or_(
-                Frame.text_content.contains(n),
-                Frame.id.in_(select(OcrSpan.frame_id).where(OcrSpan.normalized.contains(n))),
+        if n:
+            stmt = stmt.where(
+                or_(
+                    Frame.text_content.contains(n),  # substring (GIN trigram index accelerates the LIKE)
+                    # fuzzy OCR match: a word of the frame text is trigram-similar to the term (pg_trgm "%>",
+                    # word_similarity >= 0.6), e.g. "secoura" finds "secours"
+                    Frame.text_content.op("%>")(n),
+                    Frame.id.in_(select(OcrSpan.frame_id).where(OcrSpan.normalized.contains(n))),
+                )
             )
-        )
+    if q:
+        n = normalize(q)
+        if n:
+            # free text over OCR text + object labels: PostgreSQL full-text search on the generated tsvector
+            # ('simple' config: EN+FR words are not stemmed) or a fuzzy trigram match on the OCR text
+            stmt = stmt.where(
+                or_(
+                    Frame.search_tsv.op("@@")(func.websearch_to_tsquery("simple", n)),
+                    Frame.text_content.op("%>")(n),
+                )
+            )
     if min_sharpness is not None:
         stmt = stmt.where(Frame.sharpness >= min_sharpness)
     return stmt
@@ -326,6 +342,9 @@ def list_frames(
     end: datetime | None = None,
     label: str | None = Query(None, max_length=60),
     text: str | None = Query(None, max_length=120),
+    q: str | None = Query(
+        None, max_length=120, description="Free text over OCR text and object labels (full-text + fuzzy)"
+    ),
     min_sharpness: float | None = None,
     cursor: str | None = Query(None, description="ISO timestamp of the last item from the previous page"),
     limit: int = Query(30, ge=1, le=100),
@@ -336,7 +355,7 @@ def list_frames(
     for v in (start, end):
         if v is not None and v.tzinfo is None:
             raise HTTPException(422, "timestamps must include a timezone (UTC recommended)")
-    stmt = _frame_query(p, session_id, start, end, label, text, min_sharpness)
+    stmt = _frame_query(p, session_id, start, end, label, text, min_sharpness, q)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     if cursor:
         # composite cursor "<iso captured_at>|<frame id>" so frames sharing a timestamp are never skipped
@@ -413,7 +432,7 @@ def remove_frame(
 ) -> DeletionOut:
     f = _load_frame(db, p, frame_id)
     sid = f.session_id
-    rep = delete_frame(db, frame_id, st.media, st.vectors, p.actor)
+    rep = delete_frame(db, frame_id, st.media, p.actor)
     st.processor.forget_frames(sid, {frame_id})
     st.bus.publish("frame_deleted", session_id=sid, frame_id=frame_id, audience="admin")
     return DeletionOut(**rep.as_dict())
@@ -517,5 +536,5 @@ def put_retention(
 def purge_now(
     db: Session = Depends(get_db), _: Principal = Depends(admin), st: AppState = Depends(state)
 ) -> DeletionOut:
-    rep = purge_expired(db, st.media, st.vectors, get_retention_hours(db, st.settings.retention_hours))
+    rep = purge_expired(db, st.media, get_retention_hours(db, st.settings.retention_hours))
     return DeletionOut(**rep.as_dict())

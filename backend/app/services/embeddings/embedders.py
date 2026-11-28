@@ -1,5 +1,5 @@
 """Embedding adapters. Each embedder declares an explicit embedding *space*; vectors from different
-spaces are stored in different FAISS indices and are never compared with each other.
+spaces are stored with their space id and dimension (pgvector rows) and are never compared with each other.
 
 Spaces:
 * text  - ``paraphrase-multilingual-MiniLM-L12-v2`` (384-d): frame documents (OCR + labels) vs. query

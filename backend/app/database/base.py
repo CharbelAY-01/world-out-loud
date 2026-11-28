@@ -1,4 +1,4 @@
-"""SQLAlchemy engine/session setup (SQLite by default; PostgreSQL-compatible schema)."""
+"""SQLAlchemy engine/session setup for PostgreSQL (psycopg 3 driver, pgvector extension)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, create_engine, event
+from sqlalchemy import DateTime, create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.types import TypeDecorator
@@ -17,9 +17,9 @@ def utcnow() -> datetime:
 
 
 class UTCDateTime(TypeDecorator[datetime]):
-    """Stores naive UTC in SQLite, always returns timezone-aware UTC datetimes."""
+    """``timestamptz`` column: rejects naive datetimes, always returns timezone-aware UTC datetimes."""
 
-    impl = DateTime
+    impl = DateTime(timezone=True)
     cache_ok = True
 
     def process_bind_param(self, value: datetime | None, dialect: object) -> datetime | None:
@@ -27,12 +27,14 @@ class UTCDateTime(TypeDecorator[datetime]):
             return None
         if value.tzinfo is None:
             raise ValueError("naive datetimes are not allowed; use UTC-aware values")
-        return value.astimezone(UTC).replace(tzinfo=None)
+        return value.astimezone(UTC)
 
     def process_result_value(self, value: datetime | None, dialect: object) -> datetime | None:
         if value is None:
             return None
-        return value.replace(tzinfo=UTC)
+        if value.tzinfo is None:  # defensive: timestamptz always comes back aware
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
 
 
 class Base(DeclarativeBase):
@@ -43,24 +45,21 @@ _engine: Engine | None = None
 _SessionLocal: sessionmaker[Session] | None = None
 
 
-def _sqlite_pragmas(dbapi_conn: object, _record: object) -> None:
-    cur = dbapi_conn.cursor()  # type: ignore[attr-defined]
-    cur.execute("PRAGMA foreign_keys=ON")
-    cur.execute("PRAGMA journal_mode=WAL")
-    cur.execute("PRAGMA busy_timeout=5000")
-    cur.close()
-
-
 def init_engine(url: str) -> Engine:
     global _engine, _SessionLocal
     if _engine is not None:
         _engine.dispose()
-    kwargs: dict[str, object] = {}
-    if url.startswith("sqlite"):
-        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 15}
-    _engine = create_engine(url, future=True, **kwargs)
-    if url.startswith("sqlite"):
-        event.listen(_engine, "connect", _sqlite_pragmas)
+    if not url.startswith("postgresql"):
+        raise ValueError("WOL_DATABASE_URL must be a PostgreSQL URL (postgresql+psycopg://...)")
+    # stream workers, the answer thread and the API write concurrently; pre-ping survives DB restarts
+    _engine = create_engine(
+        url,
+        future=True,
+        pool_pre_ping=True,
+        pool_size=10,
+        max_overflow=10,
+        connect_args={"connect_timeout": 10},
+    )
     _SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
     return _engine
 
