@@ -17,6 +17,7 @@ $busy = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Silentl
 if ($busy) { throw "Port $Port is already in use (PID $($busy[0].OwningProcess)). Choose another with -Port." }
 
 Set-Location $Root
+& "$PSScriptRoot\start-db.ps1"  # PostgreSQL + pgvector (docker compose up -d db, waits until healthy)
 if (-not $SkipBuild) { npm run build; if ($LASTEXITCODE) { throw "frontend build failed" } }
 if (-not (Test-Path .env)) {
   $pw = -join ((48..57) + (65..90) + (97..122) | Get-Random -Count 16 | ForEach-Object { [char]$_ })
