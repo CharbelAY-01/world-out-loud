@@ -38,7 +38,7 @@ def eval_vision(save: Any) -> None:
     from app.services.image_processing.quality import measure
 
     s = Settings(data_dir=Path(tempfile.mkdtemp()))
-    ai = AIServices(s, VectorStore(s.index_dir))
+    ai = AIServices(s, VectorStore())  # embeddings are not stored here
     base = [sc for sc in SCENES if sc.degrade is None]
     rng = np.random.default_rng(0)
     rows: list[dict[str, Any]] = []

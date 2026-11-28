@@ -41,11 +41,11 @@ def main() -> int:
                 print("aborted")
                 return 1
             for sid in list(db.scalars(select(StreamSession.id))):
-                print(sid, erase_session(db, sid, st.media, st.vectors, "cli").as_dict())
+                print(sid, erase_session(db, sid, st.media, "cli").as_dict())
         else:
             hours = a.hours if a.hours is not None else get_retention_hours(db, st.settings.retention_hours)
             print(
-                "purged:", purge_expired(db, st.media, st.vectors, hours).as_dict(), f"(older than {hours} h)"
+                "purged:", purge_expired(db, st.media, hours).as_dict(), f"(older than {hours} h)"
             )
         print("orphans:", cleanup_orphans(db, st.media))
     return 0
