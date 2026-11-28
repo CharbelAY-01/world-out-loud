@@ -117,7 +117,7 @@ def _free_port() -> int:
 
 
 @pytest.fixture
-def live_server(tmp_path: Path) -> Iterator[str]:
+def live_server(tmp_path: Path, fresh_db: None) -> Iterator[str]:
     app = create_app(make_settings(tmp_path, analysis_fps=2.0, rtc_reauth_s=1.0))
     port = _free_port()
     server = uvicorn.Server(
