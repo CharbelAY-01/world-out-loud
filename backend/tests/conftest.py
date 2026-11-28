@@ -1,9 +1,14 @@
 """Shared fixtures. Perception models are replaced by deterministic *test doubles* that look up the
 ground truth of the synthetic scenes (datasets/synthetic_fixtures) by perceptual similarity. Real-model
-tests live in test_ml_models.py (marker ``ml``)."""
+tests live in test_ml_models.py (marker ``ml``).
+
+Database: tests run against PostgreSQL + pgvector. ``WOL_TEST_DATABASE_URL`` selects it (default: database
+``wol_test`` on the compose db, ``docker compose up -d db``); the database is created if missing and migrated
+once per run, and every test that uses the app starts from empty tables (TRUNCATE ... RESTART IDENTITY)."""
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 from collections.abc import Iterator
@@ -29,6 +34,16 @@ from app.services.registry import ModelSlot  # noqa: E402
 from app.state import AppState, get_state  # noqa: E402
 
 ADMIN_PW = "test-admin-password"
+
+
+def _default_test_db_url() -> str:
+    """Database ``wol_test`` on the app's PostgreSQL server (the compose db; honours WOL_DB_PASSWORD)."""
+    from sqlalchemy.engine import make_url
+
+    return make_url(Settings().db_url).set(database="wol_test").render_as_string(hide_password=False)
+
+
+TEST_DB_URL = os.environ.get("WOL_TEST_DATABASE_URL") or _default_test_db_url()
 SCENE_BY_ID = {s.id: s for s in SCENES}
 
 
@@ -161,6 +176,7 @@ def make_settings(tmp: Path, **kw: Any) -> Settings:
         vlm_backend="none",
         retention_sweep_seconds=3600,
         analysis_queue_size=16,
+        database_url=TEST_DB_URL,
     )
     base.update(kw)
     return Settings(**base)
@@ -238,8 +254,64 @@ class Api:
                 f.last_seen_at = f.last_seen_at - timedelta(seconds=seconds)
 
 
+def ensure_database(url: str) -> None:
+    """Create the database named in ``url`` if it does not exist (needs CREATEDB, as the compose user has)."""
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.pool import NullPool
+
+    target = make_url(url)
+    name = target.database
+    assert name, "test database URL needs a database name"
+    admin_engine = create_engine(
+        target.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    try:
+        with admin_engine.connect() as c:
+            exists = c.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name})
+            if not exists:
+                c.execute(text(f'CREATE DATABASE "{name}"'))
+    finally:
+        admin_engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def test_db_engine() -> Iterator[Any]:
+    """Create + migrate the test database once per run; yields an engine used only for cleaning."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.pool import NullPool
+
+    from app.main import run_migrations
+
+    # every test TRUNCATEs all tables: never run against a real memory database by accident
+    if "test" not in (make_url(TEST_DB_URL).database or ""):
+        pytest.exit(
+            "WOL_TEST_DATABASE_URL must name a dedicated test database (its name must contain 'test')"
+        )
+    ensure_database(TEST_DB_URL)
+    run_migrations(TEST_DB_URL)
+    eng = create_engine(TEST_DB_URL, poolclass=NullPool)
+    yield eng
+    eng.dispose()
+
+
 @pytest.fixture
-def api(tmp_path: Path) -> Iterator[Api]:
+def fresh_db(test_db_engine: Any) -> None:
+    """Empty every application table (schema and alembic_version stay) before the test."""
+    from sqlalchemy import text
+
+    from app.database.base import Base
+    from app.models import orm  # noqa: F401  (registers tables)
+
+    tables = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+    with test_db_engine.begin() as c:
+        c.execute(text("SET LOCAL lock_timeout = '10s'"))
+        c.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def api(tmp_path: Path, fresh_db: None) -> Iterator[Api]:
     app = create_app(make_settings(tmp_path))
     with TestClient(app) as client:
         fakes = install_fakes(get_state())

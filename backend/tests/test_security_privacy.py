@@ -97,7 +97,11 @@ def test_media_requires_valid_scoped_token(api: Api):
     assert api.c.get(f"/api/v1/frames/{f['id']}/image?st={other}").status_code == 403
     assert api.c.get(f"/api/v1/stream/{sid}/hls/1/index.m3u8").status_code == 403
     good = sign_media("test-secret", f"session:{sid}", 60)
-    assert api.c.get(f"/api/v1/stream/{sid}/hls/1/..%2F..%2Fwol.sqlite3?st={good}").status_code == 404
+    # path traversal from the HLS epoch dir (data/hls/<sid>/e1/) towards a real secret in the data dir
+    secret = api.st.settings.data_dir / "SECRET_KEY.txt"
+    assert secret.is_file()
+    r = api.c.get(f"/api/v1/stream/{sid}/hls/1/..%2F..%2F..%2FSECRET_KEY.txt?st={good}")
+    assert r.status_code == 404 and secret.read_text("utf-8").strip() not in r.text
     assert api.c.get(f"/api/v1/stream/{sid}/hls/1/evil.sh?st={good}").status_code == 404
 
 
@@ -149,6 +153,11 @@ def _counts(sid: str) -> tuple[int, int, int]:
     return frames or 0, vecs or 0, qs or 0
 
 
+def _all_vector_frame_ids() -> set[str]:
+    with db_session() as db:
+        return set(db.scalars(select(EmbeddingRecord.frame_id)))
+
+
 def test_erase_session_removes_media_rows_and_vectors(api: Api):
     _, dev = api.pair()
     sid = api.session(dev)
@@ -158,24 +167,20 @@ def test_erase_session_removes_media_rows_and_vectors(api: Api):
     api.upload(dev, keep, scene_image("sortie_secours"))
     api.ask(dev, sid, "What does the sign say?")
     st = api.st
-    idx = next(iter(st.vectors.indices.values()))
-    before_total = idx.count
+    with db_session() as db:
+        before_total = db.scalar(select(func.count()).select_from(EmbeddingRecord)) or 0
+        keep_frames = set(db.scalars(select(Frame.id).where(Frame.session_id == keep)))
     files = list((st.settings.media_dir / sid).glob("*.jpg"))
     assert files and _counts(sid)[0] == 2
     rep = api.c.delete(f"/api/v1/sessions/{sid}", headers=dev).json()
     assert rep["frames"] == 2 and rep["vectors"] >= 2 and rep["queries"] == 1
     assert _counts(sid) == (0, 0, 0)
     assert not (st.settings.media_dir / sid).exists()
-    assert idx.count == before_total - 2  # only this session's text vectors removed
     with db_session() as db:
-        assert idx.ids() == set(
-            db.scalars(
-                select(EmbeddingRecord.vector_id).where(
-                    EmbeddingRecord.modality == idx.modality, EmbeddingRecord.space == idx.space
-                )
-            )
-        )
+        after_total = db.scalar(select(func.count()).select_from(EmbeddingRecord)) or 0
+        assert after_total == before_total - rep["vectors"]  # only this session's vectors removed
         assert db.scalar(select(func.count()).select_from(OcrSpan)) == 1  # the other session's span
+    assert _all_vector_frame_ids() == keep_frames
     # erased memory can no longer be retrieved
     assert api.c.get(f"/api/v1/sessions/{sid}", headers=dev).status_code == 404
     hits = api.c.post("/api/v1/search", headers=api.admin, json={"query": "push", "language": "en"}).json()[
@@ -209,16 +214,23 @@ def test_retention_purge_expired(api: Api):
     assert (
         api.c.put("/api/v1/settings/retention", headers=dev, json={"retention_hours": 5}).status_code == 403
     )
+    with db_session() as db:
+        old_frame = db.scalars(
+            select(Frame.id).where(Frame.session_id == sid).order_by(Frame.captured_at)
+        ).first()
+    assert old_frame in _all_vector_frame_ids()
     rep = api.c.post("/api/v1/retention/purge", headers=api.admin).json()
-    assert rep["frames"] == 1
-    assert _counts(sid)[0] == 1
+    assert rep["frames"] == 1 and rep["vectors"] >= 1
+    frames, vecs, _ = _counts(sid)
+    assert frames == 1 and vecs >= 1
+    assert old_frame not in _all_vector_frame_ids()  # the expired frame's vectors went with it
 
 
 def test_purge_is_idempotent_and_handles_empty(api: Api):
     st = api.st
     with db_session() as db:
-        r1 = purge_expired(db, st.media, st.vectors, 1.0, now=datetime.now(UTC) + timedelta(days=2))
-        r2 = purge_expired(db, st.media, st.vectors, 1.0, now=datetime.now(UTC) + timedelta(days=2))
+        r1 = purge_expired(db, st.media, 1.0, now=datetime.now(UTC) + timedelta(days=2))
+        r2 = purge_expired(db, st.media, 1.0, now=datetime.now(UTC) + timedelta(days=2))
     assert r1.frames == 0 and r2.frames == 0
 
 

@@ -30,7 +30,7 @@ def ai():
     from app.services.embeddings.vector_store import VectorStore
 
     s = Settings(data_dir=Path(tempfile.mkdtemp()))
-    return AIServices(s, VectorStore(s.index_dir))
+    return AIServices(s, VectorStore())  # no DB needed: these tests do not store embeddings
 
 
 @pytest.mark.parametrize(
