@@ -1,24 +1,39 @@
-"""Integration tests: FAISS index consistency (add/remove/rebuild/reconcile/mismatch), migrations,
-and the real streaming path (synthetic WebM over the ingest WebSocket -> ffmpeg -> HLS + frames)."""
+"""Integration tests: pgvector similarity search (ranking, space/dimension isolation, transactional deletes),
+migrations, and the real streaming path (synthetic WebM over the ingest WebSocket -> ffmpeg -> HLS + frames)."""
 
 from __future__ import annotations
 
 import json
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, inspect
+from sqlalchemy import create_engine, delete, func, inspect, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError, StatementError
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import NullPool
 
 from app.database.base import db_session
 from app.main import create_app, run_migrations
-from app.models.orm import EmbeddingRecord
+from app.models.orm import EmbeddingRecord, Frame, StreamSession
 from app.services.embeddings.embedders import HashingTextEmbedder
-from app.services.embeddings.vector_store import VectorIndex, VectorStore
+from app.services.embeddings.vector_store import VectorStore
+from app.services.retention.service import erase_session, purge_expired
 from app.state import get_state
-from tests.conftest import ROOT, Api, install_fakes, make_settings, wait_for
+from tests.conftest import (
+    ROOT,
+    TEST_DB_URL,
+    Api,
+    ensure_database,
+    install_fakes,
+    make_settings,
+    scene_image,
+    wait_for,
+)
 
 
 def test_hashing_embedder_is_deterministic_and_normalised():
@@ -29,109 +44,302 @@ def test_hashing_embedder_is_deterministic_and_normalised():
     assert sims[0] @ sims[1] > sims[0] @ sims[2]
 
 
-def test_vector_index_add_search_remove_persist(tmp_path: Path):
-    idx = VectorIndex(tmp_path, "text", "space-a", 4)
-    v = np.eye(4, dtype=np.float32)
-    idx.add([10, 11, 12], v[:3])
-    assert idx.search(v[1], 2)[0][0] == 11
-    assert idx.remove([11]) == 1 and idx.ids() == {10, 12}
-    idx.save()
-    again = VectorIndex(tmp_path, "text", "space-a", 4)
-    assert again.ids() == {10, 12}
-    with pytest.raises(ValueError):
-        idx.add([13], np.ones((1, 5), np.float32))
+# ---------------------------------------------------------------- pgvector store
+def _frames(db: Session, n: int, session_id: str | None = None, at: datetime | None = None) -> list[str]:
+    """Insert n bare frame rows (and a session) directly; returns the frame ids."""
+    if session_id is None:
+        sess = StreamSession(language="en", status="ended")
+        db.add(sess)
+        db.flush()
+        session_id = sess.id
+    ts = at or datetime.now(UTC)
+    frames = [
+        Frame(
+            session_id=session_id,
+            captured_at=ts,
+            last_seen_at=ts,
+            width=64,
+            height=48,
+            sharpness=100.0,
+            brightness=120.0,
+            contrast=40.0,
+            novelty=1.0,
+            phash=f"{i:016x}",
+            selection_reason="test",
+            analysis_status="done",
+        )
+        for i in range(n)
+    ]
+    db.add_all(frames)
+    db.flush()
+    return [f.id for f in frames]
 
 
-def test_index_with_other_space_is_ignored(tmp_path: Path):
-    a = VectorIndex(tmp_path, "text", "space-a", 4)
-    a.add([1], np.ones((1, 4), np.float32))
-    a.save()
-    (tmp_path / "text__space-a.json").write_text(json.dumps({"space": "space-b", "dim": 4}))
-    assert VectorIndex(tmp_path, "text", "space-a", 4).count == 0
+def _unit(rng: np.random.Generator, n: int, dim: int) -> np.ndarray:
+    x = rng.standard_normal((n, dim)).astype(np.float32)
+    return x / np.linalg.norm(x, axis=1, keepdims=True)
 
 
-def test_corrupt_index_file_recovers(tmp_path: Path):
-    a = VectorIndex(tmp_path, "text", "s", 4)
-    a.add([1], np.ones((1, 4), np.float32))
-    a.save()
-    a.path.write_bytes(b"garbage")
-    assert VectorIndex(tmp_path, "text", "s", 4).count == 0
+def _vector_count(db: Session) -> int:
+    return int(db.scalar(select(func.count()).select_from(EmbeddingRecord)) or 0)
 
 
-def test_store_rejects_dimension_mismatch(tmp_path: Path):
-    st = VectorStore(tmp_path)
-    st.get("text", "s", 4)
-    with pytest.raises(ValueError):
-        st.get("text", "s", 8)
+@pytest.fixture
+def store(api: Api) -> VectorStore:
+    return api.st.vectors
 
 
-def test_reconcile_rebuilds_from_db_after_crash(api: Api):
-    from tests.conftest import scene_image
+def test_pgvector_ranking_matches_numpy_bruteforce(store: VectorStore):
+    rng = np.random.default_rng(0)
+    x = _unit(rng, 300, 64)
+    with db_session() as db:
+        ids = _frames(db, 300)
+        for fid, v in zip(ids, x, strict=True):
+            store.add(db, fid, "text", "space-a", v)
+    for qi in range(5):
+        q = x[qi * 7] + 0.3 * _unit(rng, 1, 64)[0]
+        q /= np.linalg.norm(q)
+        with db_session() as db:
+            got = store.search(db, "text", "space-a", 64, q, set(ids), k=10)
+        sims = x @ q
+        ref = np.argsort(-sims)[:10]
+        assert [fid for fid, _ in got] == [ids[i] for i in ref]
+        # same score semantics as an inner-product index over L2-normalised vectors
+        assert np.allclose([s for _, s in got], sims[ref], atol=1e-5)
 
+
+def test_candidate_filter_limits_search_to_given_frames(store: VectorStore):
+    rng = np.random.default_rng(1)
+    x = _unit(rng, 20, 8)
+    with db_session() as db:
+        ids = _frames(db, 20)
+        for fid, v in zip(ids, x, strict=True):
+            store.add(db, fid, "text", "s", v)
+    subset = set(ids[5:9])
+    with db_session() as db:
+        got = store.search(db, "text", "s", 8, x[0], subset)
+        assert {fid for fid, _ in got} == subset  # x[0]'s own frame is not a candidate
+        assert store.search(db, "text", "s", 8, x[0], set()) == []
+
+
+def test_different_space_or_dim_never_compared(store: VectorStore):
+    e4 = np.array([1, 0, 0, 0], np.float32)
+    e8 = np.ones(8, np.float32) / np.sqrt(8)
+    with db_session() as db:
+        a, b, c, d = _frames(db, 4)
+        store.add(db, a, "text", "space-a", e4)
+        store.add(db, b, "text", "space-b", e4)  # identical vector, other space
+        store.add(db, c, "image", "space-a", e4)  # same space name, other modality
+        store.add(db, d, "text", "space-a", e8)  # same space, other dimension
+    with db_session() as db:
+        hits = store.search(db, "text", "space-a", 4, e4)
+        assert [fid for fid, _ in hits] == [a] and hits[0][1] == pytest.approx(1.0, abs=1e-6)
+        assert [fid for fid, _ in store.search(db, "text", "space-a", 8, e8)] == [d]
+        with pytest.raises(ValueError):
+            store.search(db, "text", "space-a", 4, e8)
+        spaces = {(r["modality"], r["space"], r["dim"]): r["count"] for r in store.describe(db)}
+    assert spaces == {
+        ("image", "space-a", 4): 1,
+        ("text", "space-a", 4): 1,
+        ("text", "space-a", 8): 1,
+        ("text", "space-b", 4): 1,
+    }
+
+
+def test_invalid_and_zero_vectors(store: VectorStore):
+    with db_session() as db:
+        (a,) = _frames(db, 1)
+        with pytest.raises(ValueError):
+            store.add(db, a, "text", "s", np.array([np.nan, 1.0], np.float32))
+        store.add(db, a, "text", "s", np.zeros(4, np.float32))
+    with db_session() as db:
+        # a zero vector has no direction: scored 0, never NaN
+        assert store.search(db, "text", "s", 4, np.array([1, 0, 0, 0], np.float32)) == [(a, 0.0)]
+
+
+def test_one_vector_per_frame_modality_space(store: VectorStore):
+    with pytest.raises(IntegrityError), db_session() as db:
+        (a,) = _frames(db, 1)
+        store.add(db, a, "text", "s", np.ones(4, np.float32))
+        store.add(db, a, "text", "s", np.ones(4, np.float32))
+        db.flush()
+
+
+def test_frame_delete_removes_vectors_in_same_transaction(store: VectorStore):
+    with db_session() as db:
+        ids = _frames(db, 3)
+        for fid in ids:
+            store.add(db, fid, "text", "s", np.ones(4, np.float32))
+    # deleted, then rolled back -> the vector is still there
+    with db_session() as db:
+        db.execute(delete(Frame).where(Frame.id == ids[0]))
+        assert store.count(db, [ids[0]]) == 0  # the cascade already applies inside the transaction
+        db.rollback()
+    with db_session() as db:
+        assert store.count(db, ids) == 3
+    # committed -> the vector is gone together with the frame
+    with db_session() as db:
+        db.execute(delete(Frame).where(Frame.id == ids[0]))
+    with db_session() as db:
+        assert store.count(db, ids) == 2
+        assert {fid for fid, _ in store.search(db, "text", "s", 4, np.ones(4, np.float32))} == set(ids[1:])
+
+
+def test_vectors_staged_with_a_failed_frame_are_rolled_back(api: Api):
+    """index_frame writes vectors into the caller's transaction: no orphan vectors if the frame fails."""
+    st = api.st
+    with pytest.raises(RuntimeError), db_session() as db:
+        (fid,) = _frames(db, 1)
+        frame = db.get(Frame, fid)
+        assert frame is not None
+        written = st.services.index_frame(db, frame, np.zeros((48, 64, 3), np.uint8), "text: exit")
+        assert written and _vector_count(db) == 1
+        raise RuntimeError("analysis failed after embedding")
+    with db_session() as db:
+        assert _vector_count(db) == 0 and db.get(Frame, fid) is None
+
+
+def test_session_erase_and_retention_purge_remove_vectors(api: Api):
+    st = api.st
+    old = datetime.now(UTC) - timedelta(days=3)
+    with db_session() as db:
+        erase_ids = _frames(db, 2)
+        first = db.get(Frame, erase_ids[0])
+        assert first is not None
+        sid = first.session_id
+        old_ids = _frames(db, 2, at=old)
+        new_ids = _frames(db, 1)
+        for fid in erase_ids + old_ids + new_ids:
+            st.vectors.add(db, fid, "text", "s", np.ones(4, np.float32))
+    with db_session() as db:
+        rep = erase_session(db, sid, st.media, "test")
+        assert rep.vectors == 2 and _vector_count(db) == 3
+        assert db.get(StreamSession, sid) is None
+    with db_session() as db:
+        rep = purge_expired(db, st.media, 24.0)
+        assert rep.frames == 2 and rep.vectors == 2
+        assert set(db.scalars(select(EmbeddingRecord.frame_id))) == set(new_ids)
+
+
+def test_diagnostics_report_vector_counts_per_space(api: Api):
     _, dev = api.pair()
     sid = api.session(dev)
     for sc in ["exit_sign", "push_door", "sortie_secours"]:
         api.upload(dev, sid, scene_image(sc))
-    st = get_state()
-    idx = next(iter(st.vectors.indices.values()))
-    idx.remove(list(idx.ids())[:2])  # simulate a crash between DB commit and FAISS write
+    d = api.c.get("/api/v1/diagnostics", headers=api.admin).json()
+    vc = d["vector_consistency"]
+    assert len(vc) == 1 and vc[0]["index"] == "text:hashing-trigram-256-v1"
+    assert vc[0]["db"] == vc[0]["vectors"] == 3 and vc[0]["consistent"] is True
+    assert d["counts"]["embeddings"] == 3
+    m = api.c.get("/api/v1/models", headers=api.admin).json()
+    assert m["vector_indices"] == [
+        {"modality": "text", "space": "hashing-trigram-256-v1", "dim": 256, "count": 3}
+    ]
+
+
+def test_frame_text_filter_full_text_and_fuzzy(api: Api):
+    _, dev = api.pair()
+    sid = api.session(dev)
+    for sc in ["exit_sign", "room_204_door", "sortie_secours"]:
+        api.upload(dev, sid, scene_image(sc))
+
+    def total(**params: str) -> int:
+        return int(api.c.get("/api/v1/frames", params=params, headers=api.admin).json()["total"])
+
+    assert total(text="sortie") == 1
+    assert total(text="secoura") == 1  # OCR-style misread: trigram word similarity 0.75 >= 0.6
+    assert total(text="zzzz") == 0
+    assert total(q="secours") == 1  # full-text over OCR text
+    assert total(q="door") >= 1  # full-text over object labels
+    assert total(q="nothing-like-this") == 0
+
+
+def test_generated_search_document_tracks_frame_text(store: VectorStore):
     with db_session() as db:
-        rep = idx.reconcile(db)
-        assert rep["was_consistent"] is False
-        db_ids = set(db.query(EmbeddingRecord.vector_id).filter(EmbeddingRecord.space == idx.space).all())
-    assert idx.count == 3 and {i for (i,) in db_ids} == idx.ids()
+        (a,) = _frames(db, 1)
+        f = db.get(Frame, a)
+        assert f is not None
+        f.text_content, f.labels = "sortie de secours", "door sign"
+    with db_session() as db:
+        q = func.plainto_tsquery("simple", "secours door")
+        assert db.scalar(select(Frame.id).where(Frame.search_tsv.op("@@")(q))) == a
 
 
-def test_faiss_matches_numpy_bruteforce():
-    """ADR-007: with torch present on Windows (two OpenMP runtimes), FAISS must stay numerically correct."""
+def test_naive_datetimes_rejected_and_times_come_back_utc(api: Api):
+    with pytest.raises(StatementError), db_session() as db:
+        db.add(StreamSession(language="en", started_at=datetime(2026, 1, 1, 12, 0)))
+        db.flush()
+    with db_session() as db:
+        s = StreamSession(language="en", started_at=datetime(2026, 1, 1, 13, 0, tzinfo=UTC))
+        db.add(s)
+        db.flush()
+        sid = s.id
+    with db_session() as db:
+        db.execute(text("SET TIME ZONE 'America/New_York'"))  # the session time zone must not leak through
+        row = db.get(StreamSession, sid)
+        assert row is not None
+        got = row.started_at
+    assert got.utcoffset() == timedelta(0) and got.hour == 13
+
+
+def test_migrations_create_schema_and_are_idempotent():
+    url = make_url(TEST_DB_URL).set(database="wol_test_migrations").render_as_string(hide_password=False)
+    admin = create_engine(
+        make_url(url).set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    with admin.connect() as c:
+        c.execute(text('DROP DATABASE IF EXISTS "wol_test_migrations" WITH (FORCE)'))
+    ensure_database(url)
     try:
-        import torch
+        run_migrations(url)
+        run_migrations(url)  # second run is a no-op
+        eng = create_engine(url, poolclass=NullPool)
+        tables = set(inspect(eng).get_table_names())
+        expected = {
+            "devices",
+            "sessions",
+            "frames",
+            "ocr_spans",
+            "detections",
+            "embeddings",
+            "queries",
+            "answers",
+            "answer_evidence",
+            "feedback",
+            "proactive_notices",
+            "processing_jobs",
+            "app_settings",
+            "audit_log",
+            "pairing_codes",
+            "admin_tokens",
+            "alembic_version",
+        }
+        assert expected <= tables
+        with eng.connect() as c:
+            assert {"vector", "pg_trgm"} <= set(c.scalars(text("SELECT extname FROM pg_extension")))
+            types = {
+                f"{t}.{col}": udt
+                for t, col, udt in c.execute(
+                    text(
+                        "SELECT table_name, column_name, udt_name FROM information_schema.columns "
+                        "WHERE table_schema = 'public'"
+                    )
+                ).all()
+            }
+            assert types["embeddings.vector"] == "vector"
+            assert types["frames.provenance"] == "jsonb"
+            assert types["frames.captured_at"] == "timestamptz"
+            assert types["frames.search_tsv"] == "tsvector"
+            idx = set(c.scalars(text("SELECT indexname FROM pg_indexes WHERE tablename = 'frames'")))
+            assert {"ix_frames_search_tsv", "ix_frames_text_trgm", "ix_frames_session_time"} <= idx
+        eng.dispose()
+    finally:
+        with admin.connect() as c:
+            c.execute(text('DROP DATABASE IF EXISTS "wol_test_migrations" WITH (FORCE)'))
+        admin.dispose()
 
-        torch.ones(300, 300) @ torch.ones(300, 300)
-    except ImportError:
-        pass
-    import faiss
 
-    rng = np.random.default_rng(0)
-    x = rng.random((2000, 64), dtype=np.float32)
-    x /= np.linalg.norm(x, axis=1, keepdims=True)
-    index = faiss.IndexIDMap2(faiss.IndexFlatIP(64))
-    index.add_with_ids(x, np.arange(2000, dtype=np.int64))
-    _, got = index.search(x[:40], 5)
-    ref = np.argsort(-(x[:40] @ x.T), axis=1)[:, :5]
-    assert (got == ref).all()
-
-
-def test_migrations_create_schema_and_are_idempotent(tmp_path: Path):
-    url = f"sqlite:///{(tmp_path / 'm.sqlite3').as_posix()}"
-    run_migrations(url)
-    run_migrations(url)  # second run is a no-op
-    tables = set(inspect(create_engine(url)).get_table_names())
-    expected = {
-        "devices",
-        "sessions",
-        "frames",
-        "ocr_spans",
-        "detections",
-        "embeddings",
-        "queries",
-        "answers",
-        "answer_evidence",
-        "feedback",
-        "proactive_notices",
-        "processing_jobs",
-        "app_settings",
-        "audit_log",
-        "pairing_codes",
-        "admin_tokens",
-        "alembic_version",
-    }
-    assert expected <= tables
-
-
-def test_restart_persists_frames_and_vectors(tmp_path: Path):
-    from tests.conftest import scene_image
-
+def test_restart_persists_frames_and_vectors(tmp_path: Path, fresh_db: None):
     app = create_app(make_settings(tmp_path))
     with TestClient(app) as c:
         install_fakes(get_state())
@@ -139,13 +347,15 @@ def test_restart_persists_frames_and_vectors(tmp_path: Path):
         _, dev = api.pair()
         sid = api.session(dev)
         api.upload(dev, sid, scene_image("exit_sign"))
-        n = next(iter(get_state().vectors.indices.values())).count
+        with db_session() as db:
+            n = _vector_count(db)
+    assert n == 1
     app2 = create_app(make_settings(tmp_path))
     with TestClient(app2) as c2:
         api2 = Api(c2, {})
         assert c2.get("/api/v1/frames", headers=api2.admin).json()["total"] == 1
-        idx = next(iter(get_state().vectors.indices.values()))
-        assert idx.count == n
+        with db_session() as db:
+            assert _vector_count(db) == n
 
 
 # ---------------------------------------------------------------- streaming (real ffmpeg)
