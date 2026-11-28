@@ -103,6 +103,22 @@ class Deletion {
   }
 }
 
+/// A pending "approve this phone" request (pairing without typing).
+class PairRequest {
+  PairRequest(this.id, this.secret, this.number, this.expiresIn);
+  final String id, secret;
+
+  /// Short confirmation number the phone says and the dashboard shows ("427").
+  final String number;
+  final Duration expiresIn;
+}
+
+class PairPoll {
+  PairPoll(this.status, this.token);
+  final String status; // pending | approved | denied
+  final String? token;
+}
+
 /// REST client for the FastAPI server (`/api/v1`, same contract as packages/shared-types).
 class Api {
   Api({required this.baseUrl, required http.Client client, this.token})
@@ -190,6 +206,30 @@ class Api {
   Future<String> pair(String code, String name) async {
     final j = await _json('POST', '/api/v1/devices/pair', {'code': code, 'name': name});
     return j['token'] as String;
+  }
+
+  /// Ask to be paired by the helper (no typing): returns the request, its poll secret and the number to say.
+  Future<PairRequest> requestPairing(String name) async {
+    final j = await _json('POST', '/api/v1/devices/pair-requests', {'name': name});
+    return PairRequest(
+      j['request_id'] as String,
+      j['poll_secret'] as String,
+      (j['number'] ?? '') as String,
+      Duration(seconds: (j['expires_in'] as num?)?.toInt() ?? 600),
+    );
+  }
+
+  /// One poll: pending / approved (with the device token, delivered once) / denied. A 404 means expired.
+  Future<PairPoll> pollPairing(PairRequest r) async {
+    final res = await _send(
+      () => _client.get(
+        _u('/api/v1/devices/pair-requests/${Uri.encodeComponent(r.id)}'),
+        headers: {..._headers, 'X-Poll-Secret': r.secret},
+      ),
+      timeout: const Duration(seconds: 10),
+    );
+    final j = res is Map<String, dynamic> ? res : <String, dynamic>{};
+    return PairPoll((j['status'] ?? 'pending') as String, j['token'] as String?);
   }
 
   Future<void> unpairSelf() => _json('DELETE', '/api/v1/devices/me');

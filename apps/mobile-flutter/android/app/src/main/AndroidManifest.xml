@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- camera: only after "Start assistance"; microphone: only for an AI question or an accepted call -->
+    <!-- asked together during the spoken setup (after the helper approved the phone); used only while assistance
+         runs or the setup waits for a spoken answer; never before pairing, never after "stop assistance" -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />

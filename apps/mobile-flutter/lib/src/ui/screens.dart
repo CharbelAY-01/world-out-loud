@@ -234,19 +234,93 @@ class _AnnouncerState extends State<Announcer> {
 
 // ---------------------------------------------------------------------------------------------- root
 
-class AppRoot extends StatelessWidget {
+/// Pairing comes first (the helper approves on the laptop; nothing is listened to before), then the spoken
+/// setup (language, consent, obstacle warnings), then assistance - which starts by itself whenever the app is
+/// opened or comes back to the foreground.
+class AppRoot extends StatefulWidget {
   const AppRoot({super.key, this.preview});
   final PreviewBuilder? preview;
+  @override
+  State<AppRoot> createState() => _AppRootState();
+}
+
+class _AppRootState extends State<AppRoot> with WidgetsBindingObserver {
+  AppState? _state;
+  bool _wasLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final s = AppScope.of(context);
+    _state = s;
+    if (s.loaded && !_wasLoaded) {
+      _wasLoaded = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => s.appOpened());
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState st) {
+    final s = _state;
+    if (s == null) return;
+    if (st == AppLifecycleState.resumed) unawaited(s.appOpened());
+    if (st == AppLifecycleState.paused) unawaited(s.appBackgrounded());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     if (!s.loaded) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!s.paired) return const PairScreen();
     if (!s.langChosen) return const LanguageScreen();
     if (!s.consented) return const ConsentScreen();
     if (!s.obstacleChosen) return const ObstacleScreen();
-    if (!s.paired) return const PairScreen();
-    return AssistanceScreen(preview: preview);
+    return AssistanceScreen(preview: widget.preview);
+  }
+}
+
+/// What the app is asking out loud right now, in large text for a sighted helper (the blind user hears it).
+class VoicePromptCard extends StatelessWidget {
+  const VoicePromptCard({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final s = AppScope.of(context);
+    final prompt = s.setupPrompt;
+    if (prompt == null) return const SizedBox.shrink();
+    final tt = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    return Group(
+      children: [
+        Row(
+          children: [
+            ExcludeSemantics(
+              child: Icon(s.setupListening ? Icons.hearing : Icons.record_voice_over, color: p.accentText),
+            ),
+            const SizedBox(width: Space.sm),
+            Expanded(
+              child: Text(
+                s.setupListening ? s.t('setup.listening') : s.t('voice.phase.speaking'),
+                style: tt.titleMedium?.copyWith(color: p.accentText, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ),
+        Text(prompt, style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+        Text(s.t('setup.youCanSay'), style: tt.bodyLarge?.copyWith(color: p.muted)),
+      ],
+    );
   }
 }
 
@@ -260,6 +334,7 @@ class LanguageScreen extends StatelessWidget {
     return ScreenScaffold(
       title: s.t('lang.title'),
       children: [
+        const VoicePromptCard(),
         Text(s.t('lang.intro'), style: Theme.of(context).textTheme.titleMedium),
         HearInstructionsButton(text: s.t('lang.instructions')),
         BigButton(
@@ -296,6 +371,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
     return ScreenScaffold(
       title: s.t('consent.title'),
       children: [
+        const VoicePromptCard(),
         HearInstructionsButton(text: s.t('consent.instructions')),
         Group(
           children: [
@@ -341,7 +417,7 @@ class _ConsentScreenState extends State<ConsentScreen> {
           onPressed: () {
             if (!agreed) {
               setState(() => error = s.t('consent.mustAgree'));
-              s.announce(s.t('consent.mustAgree'), critical: true, speak: false);
+              s.announce(s.t('consent.mustAgree'), critical: true);
               return;
             }
             s.acceptConsent();
@@ -362,6 +438,7 @@ class ObstacleScreen extends StatelessWidget {
     return ScreenScaffold(
       title: s.t('obstacle.title'),
       children: [
+        const VoicePromptCard(),
         HearInstructionsButton(text: s.t('obstacle.instructions')),
         Group(
           children: [
@@ -382,6 +459,9 @@ class ObstacleScreen extends StatelessWidget {
   }
 }
 
+/// Pairing without typing: the phone asks the laptop, SPEAKS a 3-digit number, and the helper approves the phone
+/// showing that number on the dashboard. The 6-digit code form stays available as a fallback (TalkBack users,
+/// a laptop address that was not built in).
 class PairScreen extends StatefulWidget {
   const PairScreen({super.key});
   @override
@@ -394,6 +474,7 @@ class _PairScreenState extends State<PairScreen> {
   final name = TextEditingController();
   String? error;
   bool busy = false;
+  bool useCode = false;
 
   @override
   void didChangeDependencies() {
@@ -404,57 +485,116 @@ class _PairScreenState extends State<PairScreen> {
   }
 
   @override
+  void dispose() {
+    server.dispose();
+    code.dispose();
+    name.dispose();
+    super.dispose();
+  }
+
+  Widget _approval(AppState s) {
+    final tt = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    final r = s.pairRequest;
+    final problem = switch (s.pairStatus) {
+      'noServer' => s.t('pairReq.noServer'),
+      'unreachable' => s.t('pairReq.unreachable'),
+      'tls' => s.t('pair.err.tls'),
+      'busy' => s.t('pair.err.rate'),
+      'denied' => s.t('pairReq.denied'),
+      _ => null,
+    };
+    return Group(
+      children: [
+        Text(s.t('pairReq.body'), style: tt.titleMedium),
+        if (r != null)
+          Semantics(
+            label: s.t('pairReq.numberLabel', {'digits': AppState.spacedDigits(r.number)}),
+            excludeSemantics: true,
+            child: Text(
+              r.number,
+              textAlign: TextAlign.center,
+              style: tt.displayLarge?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 12, color: p.text),
+            ),
+          )
+        else if (problem == null)
+          const Center(child: CircularProgressIndicator()),
+        if (problem != null)
+          Semantics(
+            liveRegion: true,
+            child: Text(problem, style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+          ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final s = AppScope.of(context);
     return ScreenScaffold(
-      title: s.t('pair.title'),
+      title: useCode ? s.t('pair.title') : s.t('pairReq.title'),
       children: [
-        Text(s.t('pair.intro'), style: Theme.of(context).textTheme.titleMedium),
-        TextField(
-          controller: server,
-          keyboardType: TextInputType.url,
-          autocorrect: false,
-          decoration: InputDecoration(labelText: s.t('pair.server'), helperText: s.t('pair.serverHint')),
-        ),
-        TextField(
-          controller: code,
-          keyboardType: TextInputType.number,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
-          style: Theme.of(context).textTheme.headlineSmall,
-          decoration: InputDecoration(labelText: s.t('pair.code'), helperText: s.t('pair.codeHint')),
-        ),
-        TextField(
-          controller: name,
-          decoration: InputDecoration(labelText: s.t('pair.name')),
-        ),
-        if (error != null)
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              error!,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+        if (!useCode) ...[
+          _approval(s),
+          if (s.pairStatus == 'denied')
+            BigButton(
+              primary: true,
+              label: s.t('common.continue'),
+              onPressed: () {
+                s.pairStatus = 'idle';
+                s.startPairRequest();
+              },
             ),
+          BigButton(icon: Icons.pin, label: s.t('pairReq.useCode'), onPressed: () => setState(() => useCode = true)),
+        ] else ...[
+          Text(s.t('pair.intro'), style: Theme.of(context).textTheme.titleMedium),
+          TextField(
+            controller: server,
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            decoration: InputDecoration(labelText: s.t('pair.server'), helperText: s.t('pair.serverHint')),
           ),
-        BigButton(
-          primary: true,
-          label: busy ? s.t('home.starting') : s.t('pair.submit'),
-          onPressed: busy
-              ? null
-              : () async {
-                  setState(() {
-                    busy = true;
-                    error = null;
-                  });
-                  final err = await s.pair(server.text, code.text, name.text);
-                  if (!mounted) return;
-                  setState(() {
-                    busy = false;
-                    error = err;
-                  });
-                  if (err != null) s.announce(err, critical: true, speak: false);
-                },
-        ),
+          TextField(
+            controller: code,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(6)],
+            style: Theme.of(context).textTheme.headlineSmall,
+            decoration: InputDecoration(labelText: s.t('pair.code'), helperText: s.t('pair.codeHint')),
+          ),
+          TextField(
+            controller: name,
+            decoration: InputDecoration(labelText: s.t('pair.name')),
+          ),
+          if (error != null)
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                error!,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: Theme.of(context).colorScheme.error, fontWeight: FontWeight.w600),
+              ),
+            ),
+          BigButton(
+            primary: true,
+            label: busy ? s.t('home.starting') : s.t('pair.submit'),
+            onPressed: busy
+                ? null
+                : () async {
+                    setState(() {
+                      busy = true;
+                      error = null;
+                    });
+                    final err = await s.pair(server.text, code.text, name.text);
+                    if (!mounted) return;
+                    setState(() {
+                      busy = false;
+                      error = err;
+                    });
+                    if (err != null) s.announce(err, critical: true);
+                  },
+          ),
+          BigButton(label: s.t('pairReq.useApproval'), onPressed: () => setState(() => useCode = false)),
+        ],
       ],
     );
   }
@@ -1187,13 +1327,13 @@ class SettingsScreen extends StatelessWidget {
           label: 'English',
           selected: s.lang == Lang.en,
           primary: s.lang == Lang.en,
-          onPressed: () => s.chooseLanguage(Lang.en),
+          onPressed: () => s.chooseLanguage(Lang.en).then((_) => s.announce(s.t('lang.switched'))),
         ),
         BigButton(
           label: 'Français',
           selected: s.lang == Lang.fr,
           primary: s.lang == Lang.fr,
-          onPressed: () => s.chooseLanguage(Lang.fr),
+          onPressed: () => s.chooseLanguage(Lang.fr).then((_) => s.announce(s.t('lang.switched'))),
         ),
         // one grouped list of switches, iOS-settings style
         Group(
@@ -1202,7 +1342,8 @@ class SettingsScreen extends StatelessWidget {
           children: [
             SwitchListTile(
               value: s.obstacleCues,
-              onChanged: s.setObstacleCues,
+              onChanged: (v) =>
+                  s.setObstacleCues(v).then((_) => s.announce(s.t(v ? 'obstacle.turnedOn' : 'obstacle.turnedOff'))),
               title: Text(s.t('settings.obstacle'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
               subtitle: Text(s.t('settings.obstacleHint')),
             ),
@@ -1211,7 +1352,11 @@ class SettingsScreen extends StatelessWidget {
               value: s.locationSharing,
               onChanged: (v) async {
                 final ok = await s.setLocationSharing(v);
-                if (!ok && v) s.announce(s.t('sense.locationUnavailable'), critical: true);
+                if (!ok && v) {
+                  s.announce(s.t('sense.locationUnavailable'), critical: true);
+                } else {
+                  s.announce(s.t(v ? 'sense.locationOn' : 'sense.locationOff'));
+                }
               },
               title: Text(s.t('settings.location'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
               subtitle: Text(s.t('settings.locationHint')),
@@ -1233,14 +1378,19 @@ class SettingsScreen extends StatelessWidget {
             divider,
             SwitchListTile(
               value: s.speakAnswers,
-              onChanged: s.setSpeakAnswers,
+              onChanged: (v) => s
+                  .setSpeakAnswers(v)
+                  .then((_) => s.announce(s.t(v ? 'settings.speakAnswersOn' : 'settings.speakAnswersOff'))),
               title: Text(s.t('settings.speakAnswers'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
               subtitle: Text(s.t('settings.speakAnswersHint')),
             ),
             divider,
             SwitchListTile(
               value: s.speakStatus,
-              onChanged: s.setSpeakStatus,
+              // turning it off is confirmed by the screen reader only (that is what the setting means)
+              onChanged: (v) => s.setSpeakStatus(v).then((_) {
+                if (v) s.announce(s.t('settings.speakStatusOn'));
+              }),
               title: Text(s.t('settings.speakStatus'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
               subtitle: Text(s.t('settings.speakStatusHint')),
             ),
@@ -1254,7 +1404,14 @@ class SettingsScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(s.t('settings.speechRate'), style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w500)),
-                  Slider(value: s.speechRate, min: 0.3, max: 0.8, divisions: 5, onChanged: s.setSpeechRate),
+                  Slider(
+                    value: s.speechRate,
+                    min: AppState.minRate,
+                    max: AppState.maxRate,
+                    divisions: 5,
+                    onChanged: s.setSpeechRate,
+                    onChangeEnd: (_) => s.announce(s.t('rate.changed')), // heard at the new speed
+                  ),
                 ],
               ),
             ),

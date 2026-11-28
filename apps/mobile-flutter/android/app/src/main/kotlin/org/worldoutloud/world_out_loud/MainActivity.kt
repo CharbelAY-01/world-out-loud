@@ -1,6 +1,8 @@
 package org.worldoutloud.world_out_loud
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.hardware.Sensor
@@ -20,8 +22,48 @@ import io.flutter.plugin.common.MethodChannel
  * produces short UI "ticks" that many phones (Samsung "touch feedback") switch off; the cue must be felt.
  */
 class MainActivity : FlutterActivity() {
+    private var pendingPermissions: MethodChannel.Result? = null
+    private val permissionCode = 4242
+    private val wanted = arrayOf(
+        Manifest.permission.CAMERA,
+        Manifest.permission.RECORD_AUDIO,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun permissionReport() = mapOf(
+        "camera" to granted(Manifest.permission.CAMERA),
+        "microphone" to granted(Manifest.permission.RECORD_AUDIO),
+        "location" to (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)),
+    )
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != permissionCode) return
+        pendingPermissions?.success(permissionReport())
+        pendingPermissions = null
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // camera + microphone + location asked in ONE go during the spoken setup (each dialog still needs a tap:
+        // TalkBack double-tap, or someone nearby)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/permissions").setMethodCallHandler { call, result ->
+            if (call.method != "request") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val missing = wanted.filter { !granted(it) }
+            if (missing.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                result.success(permissionReport())
+                return@setMethodCallHandler
+            }
+            pendingPermissions?.success(permissionReport()) // an older request that never returned
+            pendingPermissions = result
+            requestPermissions(missing.toTypedArray(), permissionCode)
+        }
         // which optional sensors this phone has (features that need a missing one simply stay off)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/capabilities").setMethodCallHandler { call, result ->
             if (call.method != "probe") {

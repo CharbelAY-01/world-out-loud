@@ -296,6 +296,14 @@ enum VoiceCommand {
   locationOff,
   emergency,
   steps,
+  resume, // wake phrase: the only thing (with stopAssistance) heard while paused
+  stopAssistance,
+  speakEnglish,
+  speakFrench,
+  slower,
+  faster,
+  erase,
+  status,
 }
 
 const Map<String, String> _fold = {
@@ -322,6 +330,19 @@ String normalizeSpeech(String s) {
 /// The WHOLE utterance must be the command (politeness words aside), so a question that merely contains
 /// "help" or "repeat" ("can you help me read this sign?") still goes to the AI.
 VoiceCommand? parseCommand(String transcript) {
+  // Whisper often hears a command twice or as two sentences ("Where am I? Where am I now?"): when EVERY sentence
+  // is the same command, it is that command.
+  final whole = _parseOne(transcript);
+  if (whole != null) return whole;
+  final sentences = transcript.split(RegExp(r'[?.!;]+')).map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+  if (sentences.length > 1) {
+    final cmds = sentences.map(_parseOne).toSet();
+    return cmds.length == 1 ? cmds.first : null;
+  }
+  return null;
+}
+
+VoiceCommand? _parseOne(String transcript) {
   var t = ' ${normalizeSpeech(transcript)} ';
   for (final filler in [
     'please',
@@ -411,6 +432,80 @@ VoiceCommand? parseCommand(String transcript) {
       'arrete(r)? d\'ecouter',
       'arrete(r)? l\'ecoute',
       'mets en pause',
+      'pause (l\'ecoute|toi)',
+    ],
+    VoiceCommand.resume: _wakePatterns,
+    VoiceCommand.stopAssistance: [
+      '(stop|end|turn off|close) (the )?assistance',
+      'goodbye',
+      'good bye',
+      'bye bye',
+      'close the app(lication)?',
+      'au revoir',
+      'arrete(r)? l\'assistance',
+      'arrete(r)? (l\' ?)?assistance',
+      'ferme(r)? l\'app(lication|li)?',
+    ],
+    VoiceCommand.speakEnglish: [
+      '(speak|talk|answer|switch to|change to)( in)? english',
+      '(in )?english please',
+      'in english',
+      'english',
+      'anglais',
+      'parle(r|z)? (en )?anglais',
+      'en anglais',
+      'passe(r)? en anglais',
+      'reponds en anglais',
+    ],
+    VoiceCommand.speakFrench: [
+      '(speak|talk|answer|switch to|change to)( in)? french',
+      '(in )?french please',
+      'in french',
+      'french',
+      'francais',
+      'parle(r|z)? (en )?francais',
+      'en francais',
+      'passe(r)? en francais',
+      'reponds en francais',
+    ],
+    VoiceCommand.slower: [
+      '(speak|talk|go|read) (a bit |a little )?(more )?(slower|slowly|more slowly)',
+      'slower',
+      'slow down',
+      'too fast',
+      'parle(z)? (un peu )?plus (lentement|doucement)',
+      'plus lentement',
+      'moins vite',
+      'trop vite',
+    ],
+    VoiceCommand.faster: [
+      '(speak|talk|go|read) (a bit |a little )?faster',
+      'faster',
+      'speed up',
+      'too slow',
+      'parle(z)? (un peu )?plus vite',
+      'plus vite',
+      'trop lent',
+    ],
+    VoiceCommand.erase: [
+      '(erase|delete|clear|wipe) (my |the |this )?(session|data)',
+      '(erase|delete|clear|wipe) everything',
+      'efface(r)? (ma |la |cette )?session',
+      'efface(r)? (mes )?donnees',
+      'supprime(r)? (ma session|mes donnees)',
+      'efface(r)? tout',
+    ],
+    VoiceCommand.status: [
+      'status',
+      'what\'?s happening',
+      'what is happening',
+      'what\'?s going on',
+      'are you (listening|there|on)',
+      'etat',
+      'statut',
+      'qu\'est ce qui se passe',
+      'que se passe t il',
+      'tu m\'ecoutes',
     ],
     VoiceCommand.emergency: [
       'emergency',
@@ -421,13 +516,20 @@ VoiceCommand? parseCommand(String transcript) {
       'c est une urgence',
       'au secours',
     ],
+    // real transcripts (2026-11-29): "Where I am", "Where is my location?", "Where am I? Where am I now?"
     VoiceCommand.whereAmI: [
-      'where am i( now)?',
-      'where are we',
-      'what street is this',
-      'what street am i on',
-      'ou (suis je|je suis|sommes nous|on est)( maintenant)?',
-      'je suis ou',
+      '(tell me )?where (am i|i am|are we|we are)( right)?( at)?( exactly)?',
+      '(where|what)(\'s| s| is) my (current )?(location|position)',
+      '(my|current) (location|position)',
+      'what(\'s| s| is) this place',
+      'what place is this',
+      '(what|which) street( is this| am i on| is it)?',
+      'ou (suis je|je suis|sommes nous|on est)( maintenant| exactement)?',
+      'ou est ce que (je suis|on est)',
+      '(je suis|on est) ou( la)?',
+      'c\'?est ou ici',
+      'c est ou ici',
+      '(quelle est )?ma (position|localisation)',
       'quelle (est cette )?rue',
       'dans quelle rue (suis je|je suis)',
     ],
@@ -470,6 +572,77 @@ VoiceCommand? parseCommand(String transcript) {
     if (full(e.value)) return e.key;
   }
   return null;
+}
+
+/// Wake phrases: while paused, the app reacts ONLY to these (and to "stop assistance").
+const _wakePatterns = [
+  'resume( listening)?',
+  'continue( listening)?',
+  'i\'?m back',
+  'i am back',
+  'wake up',
+  'start listening( again)?',
+  'listen( again)?',
+  'reprends?( l\'ecoute)?',
+  'reprendre( l\'ecoute)?',
+  'continue(r)?',
+  'je suis (la|revenue?|de retour)',
+  'reveille toi',
+  'ecoute( moi)?',
+];
+
+/// While paused: only a wake phrase or "stop assistance" counts; everything else is ignored.
+VoiceCommand? parsePausedCommand(String transcript) {
+  final c = parseCommand(transcript);
+  return c == VoiceCommand.resume || c == VoiceCommand.stopAssistance ? c : null;
+}
+
+/// Onboarding answer to "Say English, or dites Français". The words win; otherwise the language Whisper heard
+/// (when it was sure) decides, so "bonjour" or "oui" chooses French. Naming both is not an answer.
+Lang? parseLanguageChoice(String transcript, {String? detected, double? probability}) {
+  final w = normalizeSpeech(transcript).replaceAll("'", ' ').split(' ').toSet();
+  final en = w.intersection({'english', 'anglais', 'inglese', 'ingles'}).isNotEmpty;
+  final fr = w.intersection({'french', 'francais', 'france', 'franca', 'fransais'}).isNotEmpty;
+  if (en != fr) return en ? Lang.en : Lang.fr;
+  if (en && fr) return null;
+  if ((probability ?? 0) >= 0.7 && w.where((x) => x.isNotEmpty).isNotEmpty) {
+    if (detected == 'fr') return Lang.fr;
+    if (detected == 'en') return Lang.en;
+  }
+  return null;
+}
+
+/// A spoken yes / no (EN + FR), e.g. for consent ("I agree"), obstacle warnings or "erase my session?".
+/// Negations win ("I don't agree", "pas d'accord"); an unclear reply is null.
+bool? parseYesNo(String transcript) {
+  final t = normalizeSpeech(transcript).replaceAll("'", ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (t.isEmpty) return null;
+  final w = t.split(' ').toSet();
+  bool phrase(List<String> ps) => ps.any((p) => RegExp('(^| )(?:$p)( |\$)').hasMatch(t));
+  final no =
+      w.intersection({'no', 'nope', 'nah', 'non', 'never', 'jamais', 'refuse', 'disagree', 'decline'}).isNotEmpty ||
+      phrase([
+        'don t',
+        'do not',
+        'not now',
+        'no thanks',
+        'pas d accord',
+        'je refuse',
+        'ne suis pas',
+        'non merci',
+        'pas maintenant',
+        'i don t agree',
+        'cancel',
+        'annule(r)?',
+      ]);
+  final yes =
+      w.intersection({
+        'yes', 'yeah', 'yep', 'yup', 'sure', 'ok', 'okay', 'agree', 'agreed', 'oui', 'ouais', 'accept', //
+        'accepte', 'correct', 'absolutely', 'certainly', 'affirmative',
+      }).isNotEmpty ||
+      phrase(['i agree', 'd accord', 'of course', 'bien sur', 'go ahead', 'all right', 'alright', 'vas y', 'allez y']);
+  if (no) return false; // "no, I don't agree", "pas d'accord", "yes... no, cancel" -> no
+  return yes ? true : null;
 }
 
 /// The answer to an incoming call, said naturally ("yes", "OK accept", "not now", "oui", "non merci").

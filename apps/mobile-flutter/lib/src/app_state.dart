@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 
 import 'l10n.dart';
 import 'net/api.dart';
+import 'net/discovery.dart';
 import 'rtc/rtc_controller.dart';
 import 'sensing.dart';
 import 'speech.dart';
@@ -28,6 +29,9 @@ enum VoicePhase {
 }
 
 enum Haptic { heard, warning, tap }
+
+/// The question the voice setup is asking right now.
+enum SetupStep { none, permissions, language, consent, obstacle }
 
 class Announcement {
   Announcement(this.text, {this.critical = false});
@@ -58,6 +62,16 @@ class AppState extends ChangeNotifier {
     this.guideDuration = const Duration(seconds: 60),
     this.callPromptEvery = const Duration(seconds: 6),
     this.endTapGuard = const Duration(seconds: 2),
+    this.requestPermissions,
+    this.autoStart = true,
+    this.initialLang = Lang.en,
+    this.pairPollEvery = const Duration(seconds: 2),
+    this.pairRepeatEvery = const Duration(seconds: 20),
+    this.setupRepromptGap = const Duration(seconds: 4),
+    this.setupRepeatEvery = const Duration(seconds: 20),
+    this.setupMaxRepeats = 5,
+    this.discovery,
+    this.builtInServer = defaultServer,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -78,6 +92,30 @@ class AppState extends ChangeNotifier {
   final Duration callPromptEvery;
   final Duration endTapGuard;
   final DateTime Function() _clock;
+
+  /// Asks Android for camera + microphone + location in ONE go (the dialogs need a tap: TalkBack double-tap or
+  /// someone nearby). Returns whether the microphone is allowed. Null in tests that do not need it.
+  final Future<bool> Function()? requestPermissions;
+
+  /// Start assistance by itself when the app opens / comes back to the foreground once setup is complete.
+  final bool autoStart;
+
+  /// Language used before the user chose one (the phone's own language).
+  final Lang initialLang;
+
+  /// Helper-approval pairing: how often the phone asks the laptop, and how often it repeats the waiting message.
+  final Duration pairPollEvery, pairRepeatEvery;
+
+  /// Voice setup: an unclear answer re-prompts at most every [setupRepromptGap]; silence re-asks every
+  /// [setupRepeatEvery], at most [setupMaxRepeats] times (then it keeps listening quietly).
+  final Duration setupRepromptGap, setupRepeatEvery;
+  final int setupMaxRepeats;
+
+  /// Finds the laptop again when its address changed (null in tests that do not need it).
+  final ServerDiscovery? discovery;
+
+  /// The laptop address built into the app (tried after the saved one).
+  final String builtInServer;
 
   // ------------------------------------------------------------------------ persisted
   Lang lang = Lang.en;
@@ -118,10 +156,17 @@ class AppState extends ChangeNotifier {
   bool _userPaused = false;
   bool _speaking = false;
   DateTime _deafUntil = DateTime.fromMillisecondsSinceEpoch(0);
-  bool _commandCheck = false;
+  bool _commandCheck = false; // one "is this a command?" check at a time while an answer is in progress
 
   /// Sentences heard that were not meant for the assistant (a conversation nearby), ignored silently.
-  int ignoredNotForMe = 0; // one "is this a command?" check at a time while an answer is in progress
+  int ignoredNotForMe = 0;
+
+  /// Sentences heard while paused that were not "resume" / "stop assistance" (ignored, never answered).
+  int ignoredWhilePaused = 0;
+
+  /// "Erase my session" asks "say yes ... or no"; the reply must come within this window.
+  Duration eraseConfirmWindow = const Duration(seconds: 30);
+  DateTime? _eraseAskedAt;
   DateTime _lastCallPrompt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _callActiveAt = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastObstacleAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -153,7 +198,7 @@ class AppState extends ChangeNotifier {
   Api get api => apiFactory(server, token);
 
   Future<void> load() async {
-    lang = langFromCode(await store.read('lang'));
+    lang = langFromCode(await store.read('lang') ?? initialLang.code);
     langChosen = await store.read('langChosen') == '1';
     consented = await store.read('consented2') == '1'; // consent text changed (hands-free mic): ask again
     obstacleChosen = await store.read('obstacleChosen') == '1';
@@ -173,6 +218,7 @@ class AppState extends ChangeNotifier {
 
   /// Status message: always announced to the screen reader; also spoken by the app if "Spoken status" is on.
   void announce(String text, {bool critical = false, bool speak = true}) {
+    if (_disposed) return;
     lastAnnouncement = text;
     _remember(text);
     _announce.add(Announcement(text, critical: critical));
@@ -189,13 +235,13 @@ class AppState extends ChangeNotifier {
 
   /// Speaks through the loudspeaker. While it talks (and for [echoTail] after) the microphone input is ignored,
   /// so the assistant never answers its own voice.
-  Future<void> _say(String text) async {
+  Future<void> _say(String text, {Lang? inLang}) async {
     _remember(text);
     _speaking = true;
     if (voice == VoicePhase.listening || voice == VoicePhase.hearing) _setVoice(VoicePhase.speaking);
     rtc?.duckHelper(true);
     try {
-      await speaker.speak(text, lang, rate: speechRate);
+      await speaker.speak(text, inLang ?? lang, rate: speechRate);
     } finally {
       rtc?.duckHelper(false);
       _speaking = false;
@@ -213,12 +259,16 @@ class AppState extends ChangeNotifier {
 
   /// What the screen should say when nothing is happening right now.
   VoicePhase _restingPhase() {
-    if (!assistanceOn) return VoicePhase.off;
+    if (!assistanceOn && !setupListening) return VoicePhase.off;
     if (inCall) return VoicePhase.inCall;
+    if (_userPaused && assistanceOn) return VoicePhase.paused; // the microphone stays on for "resume"
     if (micOn) return VoicePhase.listening;
     if (voice == VoicePhase.micDenied) return VoicePhase.micDenied;
-    return _userPaused ? VoicePhase.paused : VoicePhase.off;
+    return VoicePhase.off;
   }
+
+  /// Paused by the user: answers nothing, only listens for a wake phrase ("resume") or "stop assistance".
+  bool get paused => _userPaused;
 
   void _setVoice(VoicePhase v) {
     if (voice == v) return;
@@ -226,29 +276,411 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // ------------------------------------------------------------------------ onboarding
+  // ------------------------------------------------------------------------ app open / foreground
 
-  Future<void> chooseLanguage(Lang l) async {
+  /// Times the app was opened or came back to the foreground (the lifecycle hook in the UI calls [appOpened]).
+  int appOpenedCount = 0;
+  bool _disposed = false;
+
+  /// The app opened or came back to the foreground: continue whatever comes next, by voice. Not paired -> ask the
+  /// helper to approve this phone; setup not finished -> voice setup; otherwise start assistance by itself.
+  Future<void> appOpened() async {
+    appOpenedCount++;
+    if (!loaded || _disposed) return;
+    if (!assistanceOn && !starting) await rediscoverServer(); // the laptop may have a new address
+    if (!paired) return startPairRequest();
+    if (!setupComplete) return startVoiceSetup();
+    if (autoStart && !assistanceOn && !starting) await startAssistance();
+  }
+
+  /// The app went to the background: no listening for setup answers while the user is elsewhere.
+  Future<void> appBackgrounded() async {
+    if (_setupRunning) await _stopSetup();
+  }
+
+  // ------------------------------------------------------------------------ pairing by helper approval
+
+  /// idle | waiting | unreachable | denied | noServer | tls | busy
+  String pairStatus = 'idle';
+  PairRequest? pairRequest;
+  Timer? _pairTimer;
+  bool _pairBusy = false;
+  DateTime _lastPairSpoken = DateTime.fromMillisecondsSinceEpoch(0);
+  String? _lastPairProblem;
+
+  static String spacedDigits(String n) => n.split('').join(' ');
+
+  /// Before the user chose a language (pairing comes first), messages are said in English AND French, each with
+  /// its own voice ("Hello ... / Bonjour ..."); afterwards only in the chosen language.
+  void _announcePairing(String key, Map<String, Object?> args, {bool critical = false}) {
+    if (_disposed) return;
+    if (langChosen) return announce(t(key, args), critical: critical);
+    final en = tr(Lang.en, key, args), fr = tr(Lang.fr, key, args);
+    lastAnnouncement = '$en\n$fr';
+    _announce.add(Announcement('$en $fr', critical: critical));
+    notifyListeners();
+    unawaited(() async {
+      await _say(en, inLang: Lang.en);
+      await _say(fr, inLang: Lang.fr);
+    }());
+  }
+
+  /// "Hello, this is World Out Loud. Your helper needs to approve this phone on the laptop. The number is 4 2 7."
+  /// Nothing is recorded or listened to before the helper approves: this is only a request with a name.
+  Future<void> startPairRequest() async {
+    if (paired || _pairBusy || _pairTimer != null || pairRequest != null) return;
+    if (server.trim().isEmpty) await rediscoverServer();
+    if (server.trim().isEmpty) {
+      _pairProblem('noServer', 'pairReq.noServer');
+      return;
+    }
+    await _newPairRequest(renewed: false);
+  }
+
+  /// Stops asking the laptop (a code was used instead; also tests).
+  void stopPairRequest() {
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    pairRequest = null;
+    if (pairStatus == 'waiting') pairStatus = 'idle';
+  }
+
+  void _pairProblem(String kind, String key) {
+    if (pairStatus != kind) {
+      pairStatus = kind;
+      notifyListeners();
+    }
+    if (_lastPairProblem == kind) return; // said once; the phone keeps trying quietly
+    _lastPairProblem = kind;
+    _announcePairing(key, const {}, critical: true);
+  }
+
+  Future<void> _newPairRequest({required bool renewed}) async {
+    _pairBusy = true;
+    try {
+      final r = await apiFactory(server, null).requestPairing(t('pair.nameDefault'));
+      if (paired || _disposed) return;
+      pairRequest = r;
+      pairStatus = 'waiting';
+      _lastPairProblem = null;
+      _lastPairSpoken = _clock();
+      _announcePairing(renewed ? 'pairReq.renewed' : 'pairReq.hello', {
+        'digits': spacedDigits(r.number),
+      }, critical: true);
+    } on ApiException catch (e) {
+      _pairProblem(
+        switch (e.kind) {
+          ApiErrorKind.tls => 'tls',
+          ApiErrorKind.rateLimited => 'busy',
+          _ => 'unreachable',
+        },
+        switch (e.kind) {
+          ApiErrorKind.tls => 'pair.err.tls',
+          ApiErrorKind.rateLimited => 'pair.err.rate',
+          _ => 'pairReq.unreachable',
+        },
+      );
+    } finally {
+      _pairBusy = false;
+    }
+    _schedulePairPoll();
+  }
+
+  void _schedulePairPoll() {
+    _pairTimer?.cancel();
+    _pairTimer = null;
+    if (paired || _disposed || pairStatus == 'denied') return;
+    // without a request (laptop unreachable), try again less often
+    _pairTimer = Timer(pairRequest == null ? pairPollEvery * 5 : pairPollEvery, () => unawaited(_pairTick()));
+  }
+
+  Future<void> _pairTick() async {
+    _pairTimer = null;
+    if (paired || _disposed) return;
+    final r = pairRequest;
+    if (r == null) {
+      await rediscoverServer(); // unreachable so far: maybe the laptop has a new address
+      return _newPairRequest(renewed: false);
+    }
+    try {
+      final p = await apiFactory(server, null).pollPairing(r);
+      if (!identical(r, pairRequest) || paired) return; // stopped meanwhile
+      switch (p.status) {
+        case 'approved' when p.token != null:
+          pairRequest = null;
+          pairStatus = 'idle';
+          token = p.token;
+          await store.write('server', server);
+          await store.write('token', p.token);
+          notifyListeners();
+          _announcePairing('pairReq.approved', const {}, critical: true);
+          unawaited(appOpened()); // next: voice setup, or assistance
+          return;
+        case 'denied':
+          pairRequest = null;
+          pairStatus = 'denied';
+          notifyListeners();
+          _announcePairing('pairReq.denied', const {}, critical: true);
+          return; // asks again when the app is opened again
+        default:
+          if (pairStatus != 'waiting') {
+            pairStatus = 'waiting';
+            _lastPairProblem = null;
+            notifyListeners();
+          }
+          final now = _clock();
+          if (now.difference(_lastPairSpoken) >= pairRepeatEvery) {
+            _lastPairSpoken = now;
+            _announcePairing('pairReq.waiting', {'digits': spacedDigits(r.number)});
+          }
+      }
+    } on ApiException catch (e) {
+      if (e.kind == ApiErrorKind.notFound) {
+        pairRequest = null; // expired (10 minutes): a new number
+        return _newPairRequest(renewed: true);
+      }
+      _pairProblem(
+        e.kind == ApiErrorKind.tls ? 'tls' : 'unreachable',
+        e.kind == ApiErrorKind.tls ? 'pair.err.tls' : 'pairReq.unreachable',
+      );
+    }
+    _schedulePairPoll();
+  }
+
+  // ------------------------------------------------------------------------ onboarding (by voice; buttons too)
+
+  bool get setupComplete => langChosen && consented && obstacleChosen;
+
+  /// The question being asked by voice right now (shown in large text for a sighted helper).
+  SetupStep setupStep = SetupStep.none;
+  String? setupPrompt;
+  bool _setupRunning = false;
+  DateTime _lastSetupPrompt = DateTime.fromMillisecondsSinceEpoch(0);
+  int _setupRepeats = 0;
+
+  /// The user said "no" to the consent: the app said goodbye and stays idle until it is opened again.
+  bool setupDeclined = false;
+
+  bool get setupListening =>
+      _setupRunning &&
+      (setupStep == SetupStep.language || setupStep == SetupStep.consent || setupStep == SetupStep.obstacle);
+
+  /// After pairing: the app speaks each question and listens for the answer (the on-screen buttons still work).
+  /// 1. permissions (camera + microphone + location in one go: the microphone is needed to hear the answers),
+  /// 2. language, 3. consent, 4. obstacle warnings. Then assistance starts by itself.
+  Future<void> startVoiceSetup() async {
+    if (_setupRunning || setupComplete || !paired || _disposed) return;
+    _setupRunning = true;
+    setupDeclined = false;
+    if (requestPermissions != null && await store.read('permsAsked') != '1') {
+      _setStep(SetupStep.permissions, t('setup.permissions'));
+      await _sayBoth('setup.permissions');
+      try {
+        await requestPermissions!();
+      } catch (_) {
+        // no dialog possible: the microphone check below tells the user
+      }
+      await store.write('permsAsked', '1');
+    }
+    if (!_setupRunning) return;
+    if (!await mic.hasPermission()) {
+      await _stopSetup();
+      _announcePairing('setup.micMissing', const {}, critical: true);
+      return;
+    }
+    await _askNext();
+  }
+
+  String _prompt(SetupStep s, {bool short = false}) => switch (s) {
+    SetupStep.language => t('setup.askLanguage'),
+    SetupStep.consent => t(short ? 'setup.askConsentShort' : 'setup.askConsent'),
+    SetupStep.obstacle => t(short ? 'setup.askObstacleShort' : 'setup.askObstacle'),
+    _ => '',
+  };
+
+  void _setStep(SetupStep s, String? prompt) {
+    setupStep = s;
+    setupPrompt = prompt;
+    notifyListeners();
+  }
+
+  Future<void> _askNext() async {
+    if (!_setupRunning) return;
+    final step = !langChosen
+        ? SetupStep.language
+        : !consented
+        ? SetupStep.consent
+        : !obstacleChosen
+        ? SetupStep.obstacle
+        : SetupStep.none;
+    if (step == SetupStep.none) return _finishSetup();
+    _setupRepeats = 0;
+    _setStep(step, _prompt(step));
+    await _sayPrompt(_prompt(step));
+    await _startListening();
+  }
+
+  Future<void> _sayPrompt(String text, {bool unclear = false}) async {
+    _lastSetupPrompt = _clock();
+    if (setupStep == SetupStep.language && !langChosen) {
+      // nobody knows the user's language yet: each half in its own voice
+      if (unclear) await _sayBoth('setup.unclear');
+      await _say('Say English,', inLang: Lang.en);
+      await _say('ou dites Français.', inLang: Lang.fr);
+    } else {
+      await _say(unclear ? '${t('setup.unclear')} $text' : text);
+    }
+    _lastSetupPrompt = _clock();
+  }
+
+  /// Says [key] in the chosen language, or in English then French before a language was chosen.
+  Future<void> _sayBoth(String key) async {
+    if (langChosen) return _say(t(key));
+    await _say(tr(Lang.en, key), inLang: Lang.en);
+    await _say(tr(Lang.fr, key), inLang: Lang.fr);
+  }
+
+  /// An answer that was not understood: say so and ask again (short), at most every [setupRepromptGap].
+  Future<void> _reprompt() async {
+    if (_clock().difference(_lastSetupPrompt) < setupRepromptGap) return;
+    await _sayPrompt(_prompt(setupStep, short: true), unclear: true);
+  }
+
+  /// Silence after a question: ask again every [setupRepeatEvery], a few times (driven by the microphone stream,
+  /// so no timer runs when nothing listens).
+  void _maybeRepeatSetupQuestion() {
+    if (!setupListening || _busy || _speaking || _setupRepeats >= setupMaxRepeats) return;
+    if (_clock().difference(_lastSetupPrompt) < setupRepeatEvery) return;
+    _setupRepeats++;
+    unawaited(_sayPrompt(_prompt(setupStep, short: _setupRepeats > 1)));
+  }
+
+  Future<void> _stopSetup() async {
+    _setupRunning = false;
+    _setStep(SetupStep.none, null);
+    _utteranceSeq++;
+    _busy = false;
+    await _stopListening();
+    if (!assistanceOn) _setVoice(VoicePhase.off);
+  }
+
+  Future<void> _finishSetup() async {
+    await _stopSetup();
+    await _say(t('setup.done'));
+    if (autoStart && !_disposed) await startAssistance();
+  }
+
+  Future<void> _onSetupUtterance(Uint8List pcm) async {
+    if (_busy) return;
+    _busy = true;
+    final seq = ++_utteranceSeq;
+    unawaited(haptic?.call(Haptic.heard));
+    try {
+      final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), 'auto:${lang.code}');
+      if (seq != _utteranceSeq || !setupListening) return;
+      final text = tr.text.trim();
+      if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
+        ignoredNoise++;
+        return;
+      }
+      lastHeard = text;
+      notifyListeners();
+      await _setupAnswer(text, tr);
+    } on ApiException catch (e) {
+      if (seq != _utteranceSeq) return;
+      announce(
+        e.kind == ApiErrorKind.network || e.kind == ApiErrorKind.tls ? t('net.serverDown') : t('voice.error'),
+        critical: true,
+      );
+    } finally {
+      if (seq == _utteranceSeq) {
+        _busy = false;
+        _vad.reset();
+      }
+    }
+  }
+
+  Future<void> _setupAnswer(String text, Transcript tr) async {
+    final cmd = parseCommand(text);
+    if (cmd == VoiceCommand.repeat || cmd == VoiceCommand.help) {
+      await _sayPrompt(_prompt(setupStep));
+      return;
+    }
+    switch (setupStep) {
+      case SetupStep.language:
+        final l = parseLanguageChoice(text, detected: tr.language, probability: tr.languageProbability);
+        if (l == null) return _reprompt();
+        await chooseLanguage(l, fromVoice: true);
+        await _say(t('lang.switched'));
+        await _askNext();
+      case SetupStep.consent:
+        final yes = parseYesNo(text);
+        if (yes == null) return _reprompt();
+        if (!yes) return declineConsent();
+        await acceptConsent(fromVoice: true);
+        await _askNext();
+      case SetupStep.obstacle:
+        final yes = cmd == VoiceCommand.obstacleOn
+            ? true
+            : cmd == VoiceCommand.obstacleOff
+            ? false
+            : parseYesNo(text);
+        if (yes == null) return _reprompt();
+        await chooseObstacleCues(yes, fromVoice: true);
+        await _say(yes ? t('obstacle.turnedOn') : t('setup.obstacleNo'));
+        await _askNext();
+      default:
+        return;
+    }
+  }
+
+  /// "No" to the consent: goodbye; nothing is shared and nothing listens until the app is opened again.
+  Future<void> declineConsent() async {
+    await _stopSetup();
+    setupDeclined = true;
+    notifyListeners();
+    announce(t('setup.consentNo'), critical: true);
+  }
+
+  Future<void> chooseLanguage(Lang l, {bool fromVoice = false}) async {
     lang = l;
     langChosen = true;
     await store.write('lang', l.code);
     await store.write('langChosen', '1');
+    rtc?.obstacleLang = lang.code; // answers, voice and obstacle warnings follow the user's language
+    if (obstacleCues) rtc?.setObstacleCues(true);
     notifyListeners();
+    if (!fromVoice) _tappedDuringSetup();
   }
 
-  Future<void> acceptConsent() async {
+  Future<void> acceptConsent({bool fromVoice = false}) async {
     consented = true;
+    setupDeclined = false;
     await store.write('consented2', '1');
     notifyListeners();
+    if (!fromVoice) _tappedDuringSetup();
   }
 
-  Future<void> chooseObstacleCues(bool on) async {
+  Future<void> chooseObstacleCues(bool on, {bool fromVoice = false}) async {
     obstacleChosen = true;
     await store.write('obstacleChosen', '1');
     await setObstacleCues(on);
+    if (!fromVoice) _tappedDuringSetup();
   }
 
-  /// Returns null on success, else a user-facing error message.
+  /// A button was tapped instead of answering by voice: the spoken setup moves on to the next question (and
+  /// assistance starts by itself once the last one is answered).
+  void _tappedDuringSetup() {
+    if (_setupRunning) {
+      _utteranceSeq++; // an answer being transcribed is no longer needed
+      _busy = false;
+      unawaited(speaker.stop().then((_) => _askNext()));
+    } else if (paired && setupComplete && autoStart && !assistanceOn && !starting) {
+      unawaited(startAssistance());
+    }
+  }
+
+  /// Fallback: pair with a 6-digit code from the dashboard. Returns null on success, else a user-facing error.
   Future<String?> pair(String serverUrl, String code, String name) async {
     final c = code.trim();
     if (!RegExp(r'^\d{6}$').hasMatch(c)) return t('pair.err.format');
@@ -259,12 +691,14 @@ class AppState extends ChangeNotifier {
     }
     try {
       final tok = await apiFactory(url, null).pair(c, name.trim().isEmpty ? t('pair.nameDefault') : name.trim());
+      stopPairRequest();
       server = url;
       token = tok;
       await store.write('server', url);
       await store.write('token', tok);
       announce(t('pair.success'));
       notifyListeners();
+      unawaited(appOpened());
       return null;
     } on ApiException catch (e) {
       return switch (e.kind) {
@@ -278,10 +712,11 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------------ assistance
 
-  Future<void> startAssistance() async {
+  Future<void> startAssistance({bool afterDiscovery = false}) async {
     if (starting || assistanceOn || !paired) return;
     starting = true;
     notifyListeners();
+    var retry = false;
     try {
       final a = api;
       final sid = sessionId ?? (await a.createSession(lang.code)).id;
@@ -300,20 +735,51 @@ class AppState extends ChangeNotifier {
       await _startSensors();
       await c.start();
     } on ApiException catch (e) {
-      announce(switch (e.kind) {
-        ApiErrorKind.auth => t('err.auth'),
-        ApiErrorKind.network || ApiErrorKind.tls => t('net.serverDown'),
-        _ => t('voice.error'),
-      }, critical: true);
-      if (e.kind == ApiErrorKind.auth) await _forgetToken();
+      // the laptop may have a new address (another hotspot / Wi-Fi): look for it once before giving up
+      retry = e.kind == ApiErrorKind.network && !afterDiscovery && await rediscoverServer();
+      if (!retry) {
+        announce(switch (e.kind) {
+          ApiErrorKind.auth => t('err.auth'),
+          ApiErrorKind.network || ApiErrorKind.tls => t('net.serverDown'),
+          _ => t('voice.error'),
+        }, critical: true);
+      }
+      if (e.kind == ApiErrorKind.auth) {
+        await _forgetToken();
+        unawaited(startPairRequest()); // revoked on the laptop: ask the helper to approve this phone again
+      }
     } finally {
       starting = false;
       notifyListeners();
     }
+    if (retry) await startAssistance(afterDiscovery: true);
   }
 
-  /// "Stop assistance": camera and microphone off, call ended, session ended on the server.
-  Future<void> stopAssistance() async {
+  // ------------------------------------------------------------------------ finding the laptop again
+
+  Future<String?>? _discovering;
+
+  /// Looks for the laptop (saved address -> built-in address -> the phone's own Wi-Fi /24 network) and saves the
+  /// address that answers. Says "Found the laptop again." only when the address changed. The token is kept.
+  /// Returns true when the address changed.
+  Future<bool> rediscoverServer() async {
+    final d = discovery;
+    if (d == null || _disposed) return false;
+    final before = server;
+    final found = await (_discovering ??= d
+        .find(saved: server, fallback: builtInServer)
+        .whenComplete(() => _discovering = null));
+    if (found == null || found == before || _disposed) return false;
+    server = found;
+    await store.write('server', found);
+    notifyListeners();
+    _announcePairing('net.found', const {});
+    return true;
+  }
+
+  /// "Stop assistance": camera and microphone off, call ended, session ended on the server. Nothing listens
+  /// afterwards; it starts again when the app is opened again (or with the Start button).
+  Future<void> stopAssistance({String? say, bool quiet = false}) async {
     final c = rtc;
     final sid = sessionId;
     _utteranceSeq++;
@@ -334,7 +800,8 @@ class AppState extends ChangeNotifier {
         // offline: the server ends the session itself when the phone disconnects
       }
     }
-    announce(t('live.stopped'));
+    _userPaused = false;
+    if (!quiet) announce(say ?? t('live.stopped'), critical: say != null);
   }
 
   Future<void> _teardownRtc(RtcController? c) async {
@@ -379,7 +846,7 @@ class AppState extends ChangeNotifier {
           _ => t('live.announce.failed'),
         }, critical: true);
         if (error == RtcError.sessionEnded || error == RtcError.sessionMissing) sessionId = null;
-        if (error == RtcError.auth) unawaited(_forgetToken());
+        if (error == RtcError.auth) unawaited(_forgetToken().then((_) => startPairRequest()));
         unawaited(_stopListening().then((_) => _setVoice(VoicePhase.off)));
         unawaited(keepAwake?.call(false));
         unawaited(sensors?.stop()); // battery: no sensors while assistance is down
@@ -463,9 +930,7 @@ class AppState extends ChangeNotifier {
     final heard = tr.language;
     final sure = (tr.languageProbability ?? 0) >= 0.7 && text.split(' ').length >= 2;
     if (heard == null || !sure || heard == lang.code || (heard != 'en' && heard != 'fr')) return;
-    await chooseLanguage(langFromCode(heard)); // answers, voice and obstacle warnings follow the user's language
-    rtc?.obstacleLang = lang.code;
-    if (obstacleCues) rtc?.setObstacleCues(true);
+    await chooseLanguage(langFromCode(heard), fromVoice: true); // answers, voice and warnings follow the user
   }
 
   int _lastObstacleLevel = 0;
@@ -507,8 +972,12 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------------------ hands-free listening
 
+  /// Listening is on while assistance runs (also while paused: then only "resume" / "stop assistance" count)
+  /// and while the voice setup waits for an answer. Never before pairing, never after "stop assistance".
+  bool get _mayListen => (assistanceOn || setupListening) && !inCall;
+
   Future<void> _startListening() async {
-    if (_micSub != null || _micStarting || _userPaused || !assistanceOn || inCall) return;
+    if (_micSub != null || _micStarting || !_mayListen) return;
     _micStarting = true;
     try {
       if (!await mic.hasPermission()) {
@@ -517,13 +986,17 @@ class AppState extends ChangeNotifier {
         return;
       }
       final stream = await mic.start();
-      if (!assistanceOn || _userPaused || inCall) {
+      if (!_mayListen) {
         await mic.stop();
         return;
       }
       _vad = Vad(vadConfig);
       _micSub = stream.listen(_onPcm, onError: (_) => unawaited(_micFailed()), onDone: () => _micSub = null);
-      _setVoice(_speaking ? VoicePhase.speaking : (_busy ? VoicePhase.thinking : VoicePhase.listening));
+      _setVoice(
+        _speaking
+            ? VoicePhase.speaking
+            : (_userPaused ? VoicePhase.paused : (_busy ? VoicePhase.thinking : VoicePhase.listening)),
+      );
     } catch (_) {
       _setVoice(VoicePhase.micDenied);
       announce(t('voice.micDenied'), critical: true);
@@ -568,17 +1041,22 @@ class AppState extends ChangeNotifier {
     for (final utt in _vad.feed(bytes)) {
       unawaited(_onUtterance(utt));
     }
-    if (_busy) return;
+    _maybeRepeatSetupQuestion();
+    if (_busy || _userPaused) return;
     if (_vad.inSpeech != was) _setVoice(_vad.inSpeech ? VoicePhase.hearing : VoicePhase.listening);
   }
 
   Future<void> _onUtterance(Uint8List pcm) async {
+    if (setupListening) return _onSetupUtterance(pcm);
     if (sessionId == null) return;
     if (_busy) return _commandWhileBusy(pcm);
     _busy = true;
     final seq = ++_utteranceSeq;
-    _setVoice(VoicePhase.thinking);
-    unawaited(haptic?.call(Haptic.heard));
+    final wasPaused = _userPaused;
+    if (!wasPaused) {
+      _setVoice(VoicePhase.thinking);
+      unawaited(haptic?.call(Haptic.heard));
+    }
     try {
       // the spoken language is detected each time: the user may switch between English and French
       final tr = await api.transcribe(wavBytes(pcm, sampleRate: vadConfig.sampleRate), 'auto:${lang.code}');
@@ -587,6 +1065,31 @@ class AppState extends ChangeNotifier {
       if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
         ignoredNoise++; // background noise, a cough, the app's own voice: stay quiet and keep listening
         return;
+      }
+      if (_userPaused) {
+        // paused: only a wake phrase or "stop assistance" (and the answer to a ringing call) count
+        final pc = callRinging ? (parseCallReply(text) ?? parsePausedCommand(text)) : parsePausedCommand(text);
+        if (pc == null) {
+          ignoredWhilePaused++;
+          return;
+        }
+        lastHeard = text;
+        await _command(pc);
+        return;
+      }
+      if (_eraseAskedAt != null) {
+        final asked = _eraseAskedAt!;
+        _eraseAskedAt = null;
+        if (_clock().difference(asked) < eraseConfirmWindow) {
+          lastHeard = text;
+          final yes = parseYesNo(text);
+          if (yes == true) {
+            await _eraseByVoice();
+            return;
+          }
+          await _say(t('erase.cancelled')); // "no", or something else: nothing is erased
+          if (yes == false) return;
+        }
       }
       lastHeard = text;
       await _followLanguage(tr, text);
@@ -646,7 +1149,8 @@ class AppState extends ChangeNotifier {
       if (tr.noiseOnly || text.isEmpty || isSelfEcho(text, _recentlySaid.map((e) => e.$2), uiLabels: uiLabels)) {
         return;
       }
-      final cmd = callRinging ? (parseCallReply(text) ?? parseCommand(text)) : parseCommand(text);
+      final parse = _userPaused ? parsePausedCommand : parseCommand;
+      final cmd = callRinging ? (parseCallReply(text) ?? parse(text)) : parse(text);
       if (cmd == null || !_busy) return;
       ++_utteranceSeq; // the pending answer is dropped
       _busy = false;
@@ -817,7 +1321,10 @@ class AppState extends ChangeNotifier {
         }
       case VoiceCommand.whereAmI:
         _busy = false;
-        await _say(await whereAmI());
+        final seq = _utteranceSeq;
+        await _say(await whereAmI()); // the GPS part first: it is instant
+        final scene = await _sceneSentence();
+        if (scene != null && seq == _utteranceSeq) await _say(scene);
       case VoiceCommand.facing:
         _busy = false;
         final h = sensors?.heading;
@@ -835,7 +1342,79 @@ class AppState extends ChangeNotifier {
       case VoiceCommand.steps:
         _busy = false;
         await _say(t('sense.steps', {'n': sensors?.steps ?? 0}));
+      case VoiceCommand.resume:
+        _busy = false;
+        await resumeListening();
+      case VoiceCommand.stopAssistance:
+        _busy = false;
+        await stopAssistance(say: t('live.stoppedVoice'));
+      case VoiceCommand.speakEnglish || VoiceCommand.speakFrench:
+        _busy = false;
+        await chooseLanguage(c == VoiceCommand.speakFrench ? Lang.fr : Lang.en, fromVoice: true);
+        await _say(t('lang.switched')); // confirmed in the new language
+      case VoiceCommand.slower || VoiceCommand.faster:
+        _busy = false;
+        await _changeRate(c == VoiceCommand.faster);
+      case VoiceCommand.erase:
+        _busy = false;
+        _eraseAskedAt = _clock();
+        await _say(t('erase.ask'));
+      case VoiceCommand.status:
+        _busy = false;
+        await _say(statusSentence());
     }
+  }
+
+  static const minRate = 0.3, maxRate = 0.8, rateStep = 0.1;
+
+  Future<void> _changeRate(bool faster) async {
+    final next = double.parse((speechRate + (faster ? rateStep : -rateStep)).toStringAsFixed(2));
+    if (faster ? speechRate >= maxRate - 0.001 : speechRate <= minRate + 0.001) {
+      await _say(t(faster ? 'rate.fastest' : 'rate.slowest'));
+      return;
+    }
+    await setSpeechRate(next.clamp(minRate, maxRate).toDouble());
+    await _say(t(faster ? 'rate.faster' : 'rate.slower')); // said at the new speed
+  }
+
+  /// "Status": one sentence - connection, listening, obstacle warnings, call, language.
+  String statusSentence() {
+    final r = rtc;
+    final conn = switch (r?.state) {
+      RtcState.live => 'status.say.conn.live',
+      RtcState.connecting || RtcState.reconnecting || RtcState.idle => 'status.say.conn.reconnecting',
+      _ => 'status.say.conn.off',
+    };
+    final listen = inCall
+        ? 'status.say.listen.call'
+        : _userPaused
+        ? 'status.say.listen.paused'
+        : voice == VoicePhase.micDenied
+        ? 'status.say.listen.micDenied'
+        : micOn
+        ? 'status.say.listen.on'
+        : 'status.say.listen.off';
+    final call = r == null
+        ? 'status.say.call.none'
+        : switch (r.call.phase) {
+            CallPhase.active => 'status.say.call.active',
+            CallPhase.ringing => r.call.initiator == 'operator' ? 'status.say.call.ringing' : 'status.say.call.calling',
+            _ => 'status.say.call.none',
+          };
+    return t('status.say', {
+      'conn': t(conn),
+      'listen': t(listen),
+      'warnings': t(obstacleCues ? 'common.on' : 'common.off'),
+      'call': t(call),
+    });
+  }
+
+  /// "Erase my session" -> "yes": erase, say what was deleted, and (if assistance was on) start a new session so
+  /// the user is not left without a voice.
+  Future<void> _eraseByVoice() async {
+    final wasOn = assistanceOn;
+    await eraseSession(quietStop: true);
+    if (wasOn && !_disposed) await startAssistance();
   }
 
   // ------------------------------------------------------------------------ phone sensors
@@ -868,7 +1447,13 @@ class AppState extends ChangeNotifier {
         }
       case TiltHint(:final kind):
         final now = _clock();
-        if (now.difference(_lastTiltHint) < const Duration(seconds: 60) || _speaking || _busy || inCall) return;
+        if (now.difference(_lastTiltHint) < const Duration(seconds: 60) ||
+            _speaking ||
+            _busy ||
+            inCall ||
+            _userPaused) {
+          return;
+        }
         _lastTiltHint = now;
         announce(t(kind == 'down' ? 'sense.tiltDown' : 'sense.tiltUp'));
       case FloorChange(:final floors, :final byStairs):
@@ -930,6 +1515,23 @@ class AppState extends ChangeNotifier {
     return parts.join(' ');
   }
 
+  /// For "where am I": ONE short sentence of what the camera sees now (asked to the laptop). Null when not live,
+  /// when the laptop is not sure, or on any error (then only the GPS part was said).
+  Future<String?> _sceneSentence() async {
+    final sid = sessionId;
+    if (sid == null || !assistanceOn) return null;
+    try {
+      final a = await api.ask(sid, t('sense.describeQuestion'), lang.code, voice: true);
+      if (a.abstained) return null;
+      final text = a.spokenText.trim();
+      if (text.isEmpty) return null;
+      final m = RegExp(r'^.*?[.!?](\s|$)').firstMatch(text);
+      return (m?.group(0) ?? text).trim();
+    } on ApiException {
+      return null;
+    }
+  }
+
   /// "Emergency": share the position once (even if sharing is off - the user asked for help) and call the helper.
   Future<void> emergency() async {
     final fix = await sensors?.currentFix();
@@ -960,19 +1562,27 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Pause: the app stops answering, but the microphone stays on for "resume" (and "stop assistance"), so a blind
+  /// user never has to find the screen to get the voice back. The pause message says so.
   Future<void> pauseListening() async {
     _stopGuiding();
     _userPaused = true;
     _busy = false;
-    await _stopListening();
+    _eraseAskedAt = null;
     _setVoice(VoicePhase.paused);
     announce(t('voice.paused'), critical: true);
+    if (!micOn) unawaited(_startListening());
   }
 
   Future<void> resumeListening() async {
     _userPaused = false;
     await _startListening();
-    if (micOn) announce(t('voice.resumed'), critical: true);
+    if (micOn) {
+      if (voice == VoicePhase.paused || voice == VoicePhase.micDenied || voice == VoicePhase.off) {
+        _setVoice(VoicePhase.listening);
+      }
+      announce(t('voice.resumed'), critical: true);
+    }
   }
 
   Future<void> repeatAnswer() async {
@@ -1031,10 +1641,13 @@ class AppState extends ChangeNotifier {
   }
 
   /// Erase the current (or last) session: media, rows and vectors on the laptop. Returns the message to show.
-  Future<String> eraseSession() async {
+  Future<String> eraseSession({bool quietStop = false}) async {
     final sid = sessionId ?? lastSessionId;
-    if (sid == null) return t('privacy.eraseNone');
-    if (sessionId != null) await stopAssistance();
+    if (sid == null) {
+      announce(t('privacy.eraseNone'), critical: true);
+      return t('privacy.eraseNone');
+    }
+    if (sessionId != null) await stopAssistance(quiet: quietStop);
     try {
       final d = await api.eraseSession(sid);
       lastSessionId = null;
@@ -1051,6 +1664,7 @@ class AppState extends ChangeNotifier {
       if (e.kind == ApiErrorKind.notFound) {
         lastSessionId = null;
         await store.write('lastSessionId', null);
+        announce(t('privacy.eraseNone'), critical: true);
         return t('privacy.eraseNone');
       }
       final msg = t('privacy.eraseFailed', {'detail': e.message});
@@ -1077,8 +1691,17 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Late async work (a reply, the microphone closing) may finish after dispose: then nothing is notified.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
   @override
   void dispose() {
+    _disposed = true;
+    _setupRunning = false;
+    stopPairRequest();
     _guideTimer?.cancel();
     _thinkingCue?.cancel();
     _obstacleClear?.cancel();

@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:world_out_loud/src/l10n.dart';
 import 'package:world_out_loud/src/speech.dart';
 import 'package:world_out_loud/src/voice.dart';
 
@@ -302,5 +303,125 @@ void main() {
     for (final t in ['What is in front of me?', 'Read the sign.', 'Is the assistant working?', 'Help.']) {
       expect(parseCommand(t), isNot(VoiceCommand.callHelper), reason: t);
     }
+  });
+
+  group('new voice commands (EN / FR)', () {
+    const cases = {
+      // stop assistance
+      'Stop assistance': VoiceCommand.stopAssistance,
+      'Goodbye.': VoiceCommand.stopAssistance,
+      'Close the app': VoiceCommand.stopAssistance,
+      'Au revoir.': VoiceCommand.stopAssistance,
+      'Arrête l’assistance.': VoiceCommand.stopAssistance,
+      // wake phrases
+      'Resume': VoiceCommand.resume,
+      'Continue.': VoiceCommand.resume,
+      "I'm back": VoiceCommand.resume,
+      'Wake up': VoiceCommand.resume,
+      'Reprends.': VoiceCommand.resume,
+      'Je suis là.': VoiceCommand.resume,
+      // language
+      'Speak French': VoiceCommand.speakFrench,
+      'In French please': VoiceCommand.speakFrench,
+      'Parle français': VoiceCommand.speakFrench,
+      'In English please.': VoiceCommand.speakEnglish,
+      'Parle anglais': VoiceCommand.speakEnglish,
+      'Speak English': VoiceCommand.speakEnglish,
+      // speech rate
+      'Speak slower': VoiceCommand.slower,
+      'Slow down please': VoiceCommand.slower,
+      'Parle plus lentement': VoiceCommand.slower,
+      'Speak faster': VoiceCommand.faster,
+      'Parle plus vite': VoiceCommand.faster,
+      // erase
+      'Erase my session': VoiceCommand.erase,
+      'Delete my data.': VoiceCommand.erase,
+      'Efface ma session': VoiceCommand.erase,
+      'Efface mes données': VoiceCommand.erase,
+      // status
+      'Status': VoiceCommand.status,
+      "What's happening?": VoiceCommand.status,
+      'What is happening': VoiceCommand.status,
+      'Qu’est-ce qui se passe ?': VoiceCommand.status,
+      'État': VoiceCommand.status,
+      // where am I: real transcripts heard on the phone, and variants
+      'Where I am': VoiceCommand.whereAmI,
+      'Where am I? Where am I?': VoiceCommand.whereAmI,
+      'Where is my location?': VoiceCommand.whereAmI,
+      'Where is my location? Where am I now?': VoiceCommand.whereAmI,
+      'Where am I right now?': VoiceCommand.whereAmI,
+      "What's my location?": VoiceCommand.whereAmI,
+      'My position please': VoiceCommand.whereAmI,
+      'What is this place?': VoiceCommand.whereAmI,
+      'Which street is this?': VoiceCommand.whereAmI,
+      'Où suis-je ?': VoiceCommand.whereAmI,
+      'Où est-ce que je suis ?': VoiceCommand.whereAmI,
+      "C'est où ici ?": VoiceCommand.whereAmI,
+      'Ma position': VoiceCommand.whereAmI,
+      'OK. Accept.': VoiceCommand.acceptCall,
+    };
+    for (final e in cases.entries) {
+      test('"${e.key}" -> ${e.value.name}', () => expect(parseCommand(e.key), e.value));
+    }
+
+    // questions for the AI must stay questions (no over-matching)
+    for (final q in [
+      "What's in front of me?",
+      'Read the sign',
+      'What is happening in front of me?',
+      'Where is the door?',
+      'Where did I see the exit?',
+      'Where is my phone?',
+      'Where are my keys?',
+      'Is there a slower lane?',
+      'Can I continue straight ahead?',
+      'What does the status board say?',
+      'Is the exit in English or French?',
+      'Lis le panneau',
+      'Où est la porte ?',
+      'Stop. What is that?',
+      'Where am I? What is in front of me?',
+    ]) {
+      test('"$q" goes to the AI', () => expect(parseCommand(q), isNull));
+    }
+
+    test('while paused only "resume" and "stop assistance" count', () {
+      expect(parsePausedCommand('Resume'), VoiceCommand.resume);
+      expect(parsePausedCommand('Stop assistance'), VoiceCommand.stopAssistance);
+      expect(parsePausedCommand('Repeat'), isNull);
+      expect(parsePausedCommand('Where am I?'), isNull);
+      expect(parsePausedCommand('What does the sign say?'), isNull);
+    });
+  });
+
+  group('spoken setup answers', () {
+    test('language by name (EN/FR words)', () {
+      expect(parseLanguageChoice('English'), Lang.en);
+      expect(parseLanguageChoice('English please.'), Lang.en);
+      expect(parseLanguageChoice('Français'), Lang.fr);
+      expect(parseLanguageChoice('En français, s’il vous plaît.'), Lang.fr);
+      expect(parseLanguageChoice('French'), Lang.fr);
+      expect(parseLanguageChoice('Anglais'), Lang.en);
+    });
+    test('language from how it sounded, only when Whisper was sure', () {
+      expect(parseLanguageChoice('Bonjour', detected: 'fr', probability: 0.9), Lang.fr);
+      expect(parseLanguageChoice('Hello', detected: 'en', probability: 0.9), Lang.en);
+      expect(parseLanguageChoice('Bonjour', detected: 'fr', probability: 0.4), isNull);
+      expect(parseLanguageChoice('Hola', detected: 'es', probability: 0.9), isNull);
+    });
+    test('naming both (the app\'s own prompt) is not an answer', () {
+      expect(parseLanguageChoice('Say English, or dites Français.'), isNull);
+    });
+    test('yes / no, negations win', () {
+      for (final y in ['Yes', 'I agree', 'Yes, I agree.', 'OK', 'Sure', 'Oui', "J'accepte", 'D’accord', 'Of course']) {
+        expect(parseYesNo(y), isTrue, reason: y);
+      }
+      for (final n in ['No', "No, I don't agree.", 'I do not agree', 'Non', 'Pas d’accord', 'Non merci', 'Not now']) {
+        expect(parseYesNo(n), isFalse, reason: n);
+      }
+      for (final u in ['What a nice day', 'Maybe', '']) {
+        expect(parseYesNo(u), isNull, reason: u);
+      }
+    });
   });
 }

@@ -1,168 +1,23 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:world_out_loud/main.dart';
 import 'package:world_out_loud/src/app_state.dart';
 import 'package:world_out_loud/src/l10n.dart';
-import 'package:world_out_loud/src/net/api.dart';
-import 'package:world_out_loud/src/rtc/rtc_controller.dart';
 import 'package:world_out_loud/src/sensing.dart';
 
 import 'fakes.dart';
+import 'harness.dart';
 
-/// Fake laptop server (same paths and JSON shapes as backend/app/api).
-class FakeServer {
-  final List<http.Request> requests = [];
-  String pairCode = '123456';
-  bool down = false;
-
-  /// What "Whisper" hears in the next clip, and whether the laptop calls it noise.
-  String heard = 'What does the sign say?';
-  bool noiseOnly = false;
-  String heardLang = 'en';
-
-  /// When set, answers to questions wait for it (an answer "still being prepared").
-  Completer<void>? askGate;
-
-  /// States returned by successive walking questions ("Can I pass?"), for keep-checking tests.
-  List<String> navStates = ['open'];
-
-  late final MockClient client = MockClient((req) async {
-    requests.add(req);
-    if (down) throw const SocketException('unreachable');
-    final p = req.url.path;
-    if (p == '/api/v1/devices/pair') {
-      final b = jsonDecode(req.body) as Map;
-      return b['code'] == pairCode
-          ? http.Response(jsonEncode({'token': 'tok-1', 'role': 'device'}), 200)
-          : http.Response(jsonEncode({'detail': 'invalid or expired pairing code'}), 400);
-    }
-    if (p == '/api/v1/sessions' && req.method == 'POST') {
-      return http.Response(jsonEncode({'id': 's1', 'language': 'en', 'status': 'created'}), 201);
-    }
-    if (p == '/api/v1/questions/transcribe') {
-      return http.Response(
-        jsonEncode({
-          'text': noiseOnly ? '' : heard,
-          'noise_only': noiseOnly,
-          'language': heardLang,
-          'language_probability': 0.95,
-          'duration_s': 1.0,
-          'asr_ms': 420.0,
-          'model': 'faster-whisper-small(int8)',
-        }),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
-    }
-    if (p == '/api/v1/questions' && req.method == 'POST') {
-      await askGate?.future;
-      final b = jsonDecode(req.body) as Map;
-      final fr = b['language'] == 'fr';
-      if ('${b['text']}'.toLowerCase().contains('pass')) {
-        // a walking question: the next scripted state (the last one repeats)
-        final st = navStates.length > 1 ? navStates.removeAt(0) : navStates.first;
-        return http.Response(
-          jsonEncode({
-            'id': 'n${requests.length}',
-            'text': 'Walking answer: $st.',
-            'spoken_text': 'Walking answer: $st.',
-            'abstained': false,
-            'mode': 'guidance',
-            'language': b['language'],
-            'reasons': ['live_frame', 'nav_state:$st'],
-          }),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        );
-      }
-      return http.Response(
-        jsonEncode({
-          'id': 'a1',
-          'text': fr ? 'Le panneau indique : « SORTIE ».' : 'The sign says: “EXIT”.',
-          'spoken_text': fr ? 'Le panneau indique : SORTIE.' : 'The sign says: EXIT.',
-          'abstained': false,
-          'mode': 'evidence',
-          'language': b['language'],
-        }),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
-    }
-    if (p == '/api/v1/sessions/s1' && req.method == 'DELETE') {
-      return http.Response(jsonEncode({'frames': 12, 'vectors': 24, 'files': 12, 'queries': 2}), 200);
-    }
-    if (p == '/api/v1/sessions/s1/end') return http.Response(jsonEncode({'id': 's1', 'status': 'ended'}), 200);
-    return http.Response('{}', 404);
-  });
-
-  Iterable<http.Request> get transcribes => requests.where((r) => r.url.path == '/api/v1/questions/transcribe');
-  Iterable<http.Request> get questions => requests.where((r) => r.url.path == '/api/v1/questions');
-}
-
-class Harness {
-  Harness({Map<String, String>? store, this.endTapGuard = Duration.zero}) : store = MemStore(store);
-  final Duration endTapGuard;
-  final server = FakeServer();
-  final MemStore store;
-  final media = FakeMedia();
-  final channel = FakeChannel();
-  final speaker = FakeSpeaker();
-  final mic = FakeMic();
-  final sensors = FakeSensors();
-  final haptics = <Haptic>[];
-  late final AppState state = AppState(
-    store: store,
-    apiFactory: (url, token) => Api(baseUrl: url, client: server.client, token: token),
-    rtcFactory: (api, token, sid) => RtcController(
-      signalUri: api.signalingUri(),
-      token: token,
-      sessionId: sid,
-      media: media,
-      channelFactory: (_) async => channel,
-    ),
-    speaker: speaker,
-    mic: mic,
-    sensors: sensors,
-    haptic: (k) async => haptics.add(k),
-    echoTail: Duration.zero,
-    thinkingCueAfter: const Duration(minutes: 5),
-    guideInterval: const Duration(milliseconds: 80),
-    guideDuration: const Duration(seconds: 3),
-    callPromptEvery: Duration.zero,
-    endTapGuard: endTapGuard,
-  );
-}
-
-const paired = {
-  'lang': 'en',
-  'langChosen': '1',
-  'consented2': '1',
-  'obstacleChosen': '1',
-  'token': 'tok-1',
-  'server': 'https://192.168.1.20:8443',
-};
-
-Future<Harness> boot(WidgetTester tester, {Map<String, String>? store}) async {
+Future<Harness> boot(WidgetTester tester, {Map<String, String>? store, void Function(Harness h)? before}) async {
   final h = Harness(store: store);
+  before?.call(h);
   await h.state.load();
   await tester.pumpWidget(WorldOutLoudApp(state: h.state));
   await tester.pumpAndSettle();
   return h;
-}
-
-/// Polls in REAL time (inside runAsync) until [cond] holds.
-Future<void> until(bool Function() cond, {String what = 'condition'}) async {
-  for (var i = 0; i < 300; i++) {
-    if (cond()) return;
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
-  throw StateError('timed out waiting for $what');
 }
 
 /// Alternate real-time waits and UI pumps until [cond] holds (dialog results + HTTP in one flow).
@@ -212,34 +67,86 @@ void main() {
     expect(missingFrenchKeys(), isEmpty);
   });
 
-  testWidgets('first launch: language -> consent -> obstacle choice (off unless chosen) -> pairing', (tester) async {
-    final h = await boot(tester);
+  /// Lets timers (pair polling every 20 ms in the harness) and HTTP replies run in the widget test's clock.
+  Future<void> tick(WidgetTester tester, bool Function() cond, {String what = 'condition'}) async {
+    for (var i = 0; i < 60; i++) {
+      if (cond()) return;
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+    throw StateError('timed out waiting for $what');
+  }
+
+  testWidgets('first launch: the helper approves (number spoken in English AND French), then each setup question '
+      'is spoken and the on-screen buttons still work', (tester) async {
+    final h = await boot(tester, store: {'server': 'https://192.168.1.20:8443'});
+    await tick(tester, () => find.text('427').evaluate().isNotEmpty, what: 'number shown');
+    expect(find.text('Waiting for approval'), findsOneWidget);
+    expect(find.byWidgetPredicate((w) => w is Semantics && w.properties.label == 'Number 4 2 7'), findsOneWidget);
+    expect(
+      h.speaker.spoken,
+      containsAllInOrder([
+        'Hello, this is World Out Loud. Your helper needs to approve this phone on the laptop. The number is 4 2 7.',
+        'Bonjour, ici World Out Loud. La personne qui vous aide doit approuver ce téléphone sur l’ordinateur. '
+            'Le numéro est 4 2 7.',
+      ]),
+    );
+    expect(h.mic.starts, 0, reason: 'nothing is listened to before the helper approves');
+    expect(h.media.camera, isFalse);
+    final post = h.server.requests.firstWhere((r) => r.url.path == '/api/v1/devices/pair-requests');
+    expect(post.headers['Authorization'], isNull, reason: 'no token yet');
+
+    h.server.pairState = 'approved';
+    await tick(tester, () => h.state.paired && h.mic.running, what: 'approved, then setup listening');
+    await tester.pumpAndSettle();
+    expect(h.store.data['token'], 'tok-2');
+    expect(h.permissionRequests, 1, reason: 'camera + microphone + location asked in one go');
+    expect(
+      h.speaker.spoken,
+      containsAllInOrder([
+        'Your helper approved this phone.',
+        startsWith('To hear you and describe what the camera sees'),
+        startsWith('Pour vous entendre'),
+        'Say English,',
+        'ou dites Français.',
+      ]),
+    );
     expect(find.text('Choose your language'), findsOneWidget);
-    expect(find.text('Hear instructions'), findsOneWidget);
-    await tester.tap(find.text('English'));
-    await tester.pumpAndSettle();
+    expect(find.text('Listening for your answer'), findsOneWidget);
+    expect(find.text('Say English, or dites Français.'), findsOneWidget, reason: 'large text for a sighted helper');
 
-    expect(find.text('Before you start'), findsOneWidget);
-    expect(find.textContaining('the microphone listens so you can simply speak your question'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Accept and continue'), 200);
-    await tester.ensureVisible(find.text('Accept and continue'));
+    // the fallback buttons move the spoken setup on
+    await tester.tap(find.text('Français'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Accept and continue'));
+    expect(find.text('Avant de commencer'), findsOneWidget);
+    expect(h.speaker.spoken.last, startsWith('Avant de commencer. Pendant l’assistance'));
+    await tester.scrollUntilVisible(find.text('Accepter et continuer'), 200);
     await tester.pumpAndSettle();
-    expect(find.text('Please tick the box to agree before continuing.'), findsOneWidget);
-    await tester.tap(find.text('I understand and agree to these terms'));
-    await tester.tap(find.text('Accept and continue'));
+    await tester.tap(find.text('J’ai compris et j’accepte ces conditions'));
+    await tester.tap(find.text('Accepter et continuer'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Obstacle warnings'), findsOneWidget);
-    expect(find.textContaining('It never tells you that the way is clear'), findsOneWidget);
-    await tester.scrollUntilVisible(find.text('Not now'), 200);
-    await tester.ensureVisible(find.text('Not now'));
+    expect(find.text('Alertes d’obstacles'), findsOneWidget);
+    expect(h.speaker.spoken.last, startsWith('Voulez-vous des alertes parlées'));
+    await tester.scrollUntilVisible(find.text('Pas maintenant'), 200);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Not now'));
+    await tester.tap(find.text('Pas maintenant'));
+    await tester.runAsync(pump); // closing the setup microphone
     await tester.pumpAndSettle();
+    expect(h.state.obstacleChosen, isTrue);
     expect(h.state.obstacleCues, isFalse);
+    expect(h.state.setupStep, SetupStep.none, reason: 'setup finished');
+    expect(h.speaker.spoken.last, startsWith('Configuration terminée'));
+    expect(find.text('Démarrer l’assistance'), findsOneWidget, reason: 'auto-start is off in this harness');
+    expect(h.mic.running, isFalse, reason: 'setup listening stops when setup is done');
+  });
 
+  testWidgets('a phone without a laptop address says so and offers the pairing code form', (tester) async {
+    final h = await boot(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('This app has no laptop address'), findsOneWidget);
+    expect(h.speaker.spoken.first, startsWith('This app has no laptop address'));
+    expect(h.server.requests, isEmpty);
+    await tester.tap(find.text('Use a pairing code instead'));
+    await tester.pumpAndSettle();
     expect(find.text('Pair this phone'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Laptop address'), 'https://192.168.1.20:8443');
     await tester.enterText(find.widgetWithText(TextField, 'Pairing code'), '12345');
@@ -252,15 +159,14 @@ void main() {
     await tester.runAsync(pump);
     await tester.pumpAndSettle();
     expect(find.text('That code is invalid or has expired. Ask for a new code on the dashboard.'), findsOneWidget);
+    expect(h.speaker.spoken.last, 'That code is invalid or has expired. Ask for a new code on the dashboard.');
 
     await tester.enterText(find.widgetWithText(TextField, 'Pairing code'), '123456');
     await tester.runAsync(() => tester.tap(find.text('Pair phone')));
     await tester.runAsync(pump);
     await tester.pumpAndSettle();
     expect(h.store.data['token'], 'tok-1');
-    expect(find.text('Start assistance'), findsOneWidget);
-    expect(h.media.camera, isFalse, reason: 'camera never starts without the user pressing Start assistance');
-    expect(h.mic.starts, 0, reason: 'microphone never starts without the user pressing Start assistance');
+    expect(find.text('Choose your language'), findsOneWidget, reason: 'pairing first, then the spoken setup');
   });
 
   testWidgets('people who accepted the old consent (mic only on request) are asked again', (tester) async {
@@ -273,15 +179,28 @@ void main() {
     expect(find.text('Before you start'), findsOneWidget);
   });
 
-  testWidgets('unreachable laptop gives a plain explanation', (tester) async {
-    final h = await boot(tester, store: {'lang': 'en', 'langChosen': '1', 'consented2': '1', 'obstacleChosen': '1'});
-    h.server.down = true;
-    await tester.enterText(find.widgetWithText(TextField, 'Laptop address'), 'https://10.0.0.9:8443');
+  testWidgets('unreachable laptop gives a plain, spoken explanation', (tester) async {
+    final h = await boot(tester, store: {'server': 'https://10.0.0.9:8443'}, before: (h) => h.server.down = true);
+    h.state.stopPairRequest(); // it keeps retrying in the background; not needed for this test
+    await tester.pumpAndSettle();
+    expect(find.textContaining('I cannot reach the laptop'), findsWidgets);
+    expect(h.speaker.spoken, contains(startsWith('I cannot reach the laptop')));
+    await tester.tap(find.text('Use a pairing code instead'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Pairing code'), '123456');
     await tester.runAsync(() => tester.tap(find.text('Pair phone')));
     await tester.runAsync(pump);
     await tester.pumpAndSettle();
     expect(find.textContaining('Cannot reach the laptop'), findsOneWidget);
+  });
+
+  testWidgets('the app-lifecycle hook continues the flow on open and on return to the foreground', (tester) async {
+    final h = await boot(tester, store: paired);
+    expect(h.state.appOpenedCount, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(h.state.appOpenedCount, 2);
   });
 
   testWidgets('French: the assistance screen is in French', (tester) async {
@@ -295,7 +214,7 @@ void main() {
     final h = await boot(tester, store: paired);
     expect(h.mic.starts, 0);
     await startLive(tester, h);
-    expect(h.speaker.spoken, contains('Ready. Ask your question, or say help.'));
+    expect(h.speaker.spoken, contains('Ready. Ask me anything.'));
     expect(find.byType(TextField), findsNothing, reason: 'no typed questions');
     expect(find.text('Ask AI'), findsNothing);
     expect(find.text('Listening'), findsOneWidget);
@@ -343,7 +262,7 @@ void main() {
   testWidgets('the app never answers its own voice (echo of what it just said)', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
-    await speak(tester, h, 'Ready. Ask your question, or say help.');
+    await speak(tester, h, 'Ready. Ask me anything.');
     expect(h.server.questions, isEmpty);
     expect(h.state.ignoredNoise, 1);
   });
@@ -380,14 +299,17 @@ void main() {
     expect(h.speaker.spoken.where((s) => s == 'The sign says: EXIT.'), hasLength(2));
 
     await speak(tester, h, 'Pause listening');
-    expect(h.mic.running, isFalse);
+    expect(h.mic.running, isTrue, reason: 'still listening, but only for "resume"');
     expect(h.state.voice, VoicePhase.paused);
     expect(find.text('Listen again'), findsOneWidget);
-    expect(h.speaker.spoken.last, 'Paused. Tap to listen again.');
+    expect(
+      h.speaker.spoken.last,
+      'Paused. I am only listening for the word resume. Say resume, or tap the screen, to continue.',
+    );
 
     await act(tester, () async {
       await tester.tap(find.text('Listen again'));
-      await until(() => h.mic.running, what: 'microphone back on');
+      await until(() => h.state.voice == VoicePhase.listening, what: 'listening again');
     });
     expect(h.state.voice, VoicePhase.listening);
   });
@@ -400,10 +322,10 @@ void main() {
       await tester.tapAt(status.center); // the status banner, not the big button
       await until(() => h.state.voice == VoicePhase.paused, what: 'paused');
     });
-    expect(h.mic.running, isFalse);
+    expect(h.state.paused, isTrue);
     await act(tester, () async {
       await tester.tapAt(tester.getRect(find.text('Listening paused')).center);
-      await until(() => h.mic.running, what: 'listening again');
+      await until(() => h.state.voice == VoicePhase.listening, what: 'listening again');
     });
     // the real buttons still do their own thing
     await tester.tap(find.text('Stop assistance'));
@@ -513,20 +435,49 @@ void main() {
     expect(h.state.rtc!.userMuted, isFalse);
   });
 
-  testWidgets('"Where am I?" says street, area, facing direction and the honest GPS accuracy', (tester) async {
+  testWidgets(
+    '"Where am I?" says street, area, facing, honest GPS accuracy, then ONE sentence of what the camera sees',
+    (tester) async {
+      final h = await boot(tester, store: paired);
+      await startLive(tester, h);
+      await speak(tester, h, 'Where am I?');
+      final n = h.speaker.spoken.length;
+      expect(h.speaker.spoken.sublist(n - 2), [
+        'You are near Rue Hamra, Ras Beirut, Beirut. You are facing north-east. Accurate to about 8 meters.',
+        'A table and a chair, about two meters ahead.',
+      ]);
+      expect(h.server.userQuestions, isEmpty, reason: 'the place itself is answered on the phone');
+      final describe = jsonDecode(h.server.questions.single.body) as Map;
+      expect(describe['text'], 'Describe briefly what is in front of me.');
+      expect(describe['input_mode'], 'voice');
+      h.sensors.permission = false;
+      await speak(tester, h, 'Where am I?');
+      expect(h.speaker.spoken, contains('Location is off. Say location on to turn it on.'));
+    },
+  );
+
+  testWidgets('"Where am I?": when the laptop is not sure about the scene, only the GPS part is said', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
+    h.server.sceneAbstains = true;
     await speak(tester, h, 'Where am I?');
-    expect(
-      h.speaker.spoken.last,
-      'You are near Rue Hamra, Ras Beirut, Beirut. You are facing north-east. '
-      'Accurate to about 8 meters.',
-    );
-    expect(h.server.questions, isEmpty, reason: 'answered on the phone');
-    h.sensors.permission = false;
-    await speak(tester, h, 'Where am I?');
-    expect(h.speaker.spoken.last, 'Location is off. Say location on to turn it on.');
+    expect(h.speaker.spoken.last, endsWith('Accurate to about 8 meters.'));
   });
+
+  for (final heard in [
+    'Where I am',
+    'Where am I? Where am I?',
+    'Where is my location?',
+    'Where is my location? Where am I now?',
+  ]) {
+    testWidgets('real transcript "$heard" is the where-am-I command, not a question for the AI', (tester) async {
+      final h = await boot(tester, store: paired);
+      await startLive(tester, h);
+      await speak(tester, h, heard);
+      expect(h.server.userQuestions, isEmpty);
+      expect(h.speaker.spoken, contains(startsWith('You are near Rue Hamra')));
+    });
+  }
 
   testWidgets('"Where am I?" with an imprecise fix names only the area, never coordinates', (tester) async {
     final h = await boot(tester, store: paired);
@@ -537,7 +488,7 @@ void main() {
     ]);
     await startLive(tester, h);
     await speak(tester, h, 'Where am I?');
-    final said = h.speaker.spoken.last;
+    final said = h.speaker.spoken[h.speaker.spoken.length - 2];
     expect(
       said,
       startsWith('You are roughly in Hadat, Baabda. You are facing north-east. The position is not precise here'),
@@ -546,7 +497,10 @@ void main() {
     expect(said, isNot(contains('Rue Mar Roukoz')), reason: 'an 80 m fix cannot tell streets apart');
     h.sensors.fix = GeoFix(33.861749, 35.522755, 9, DateTime.now());
     await speak(tester, h, 'Where am I?');
-    expect(h.speaker.spoken.last, startsWith('You are near Some Shop, Rue Mar Roukoz, Hadat, Baabda.'));
+    expect(
+      h.speaker.spoken[h.speaker.spoken.length - 2],
+      startsWith('You are near Some Shop, Rue Mar Roukoz, Hadat, Baabda.'),
+    );
   });
 
   testWidgets('location sharing is opt-in by voice; position updates then reach the laptop', (tester) async {
@@ -608,7 +562,7 @@ void main() {
       await until(() => h.mic.running && h.state.voice == VoicePhase.listening);
     });
     await speak(tester, h, 'Aide');
-    expect(h.speaker.spoken.last, startsWith('Posez simplement votre question à voix haute'));
+    expect(h.speaker.spoken.last, startsWith('Posez simplement votre question, par exemple'));
   });
 
   testWidgets('incoming call: listening mic released BEFORE the call mic; "accept" by voice; back after', (
@@ -673,7 +627,7 @@ void main() {
     gate.complete();
     await act(tester, pump);
     expect(h.speaker.spoken, isNot(contains('The sign says: EXIT.')), reason: 'the stale answer is not spoken');
-    expect(h.server.questions, hasLength(1));
+    expect(h.server.userQuestions, hasLength(1));
   });
 
   testWidgets('incoming call: stops a pending answer; "yes" accepts; other talk is never sent to the AI', (

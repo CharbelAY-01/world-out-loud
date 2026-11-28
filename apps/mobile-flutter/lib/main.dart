@@ -9,7 +9,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'src/app_state.dart';
+import 'src/l10n.dart';
 import 'src/net/api.dart';
+import 'src/net/discovery.dart';
 import 'src/rtc/rtc_controller.dart';
 import 'src/rtc/webrtc_media.dart';
 import 'src/sensing.dart';
@@ -48,6 +50,18 @@ Future<List<int>?> loadBundledCa() async {
 }
 
 const _vibrate = MethodChannel('org.worldoutloud/vibrate');
+const _permissions = MethodChannel('org.worldoutloud/permissions');
+
+/// Camera + microphone + location in ONE request (Android shows its dialogs one after the other; each needs a
+/// tap). Returns whether the microphone is allowed.
+Future<bool> requestAllPermissions() async {
+  try {
+    final r = await _permissions.invokeMapMethod<String, bool>('request');
+    return r?['microphone'] ?? false;
+  } catch (_) {
+    return RecordMicStream().hasPermission(); // no native channel: the recorder asks for the microphone itself
+  }
+}
 
 /// Feedback that can be felt. Never the only signal: every haptic goes with speech or a screen-reader message.
 Future<void> deviceHaptic(Haptic kind) async {
@@ -90,6 +104,9 @@ Future<void> main() async {
     sensors: DeviceSensors(),
     mic: RecordMicStream(),
     haptic: deviceHaptic,
+    requestPermissions: requestAllPermissions,
+    initialLang: WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'fr' ? Lang.fr : Lang.en,
+    discovery: ServerDiscovery(probe: httpsHealthProbe(ctx), localIpv4s: localIpv4Addresses),
     keepAwake: (on) async {
       try {
         on ? await WakelockPlus.enable() : await WakelockPlus.disable();
