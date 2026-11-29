@@ -22,6 +22,20 @@ function pickDefault(sessions: SessionOut[]): string | null {
   return (sessions.find((s) => s.status === "live") ?? sessions.find((s) => !s.is_demo) ?? sessions[0])?.id ?? null;
 }
 
+/** The session the Live page shows. A session picked earlier (or opened from the call banner) that is no longer
+ *  live is replaced by the newer live session of the SAME phone: every "stop assistance" + reopen, or a restart,
+ *  starts a new session, and the helper must keep seeing the phone (real-phone finding). */
+export function resolveLiveSession(sessions: SessionOut[] | undefined, requested: string | null): string | null {
+  if (!sessions) return requested;
+  if (!requested) return pickDefault(sessions);
+  const current = sessions.find((s) => s.id === requested);
+  if (!current || current.status === "live" || !current.device_id) return requested;
+  const newer = sessions
+    .filter((s) => s.status === "live" && s.device_id === current.device_id && s.started_at > current.started_at)
+    .sort((a, b) => b.started_at.localeCompare(a.started_at))[0];
+  return newer?.id ?? requested;
+}
+
 function streamState(st: StreamStatusRtc | undefined): { label: string; tone: "success" | "warning" | "neutral" | "info"; pulse?: boolean } {
   if (!st) return { label: "Checking…", tone: "neutral" };
   if (st.live && st.playlist_ready) return { label: "Live", tone: "success", pulse: true };
@@ -37,9 +51,18 @@ export function LivePage() {
   const [params, setParams] = useSearchParams();
   const selectId = useId();
   const qc = useQueryClient();
-  const sid = params.get("session") ?? (sessions.data ? pickDefault(sessions.data) : null);
+  const requested = params.get("session");
+  const sid = resolveLiveSession(sessions.data, requested);
   const session = sessions.data?.find((s) => s.id === sid);
   const { notices, stages, activity } = useEvents();
+  useEffect(() => {
+    // keep the address bar and the session picker on the session actually shown
+    if (requested && sid && sid !== requested) {
+      const p = new URLSearchParams(params);
+      p.set("session", sid);
+      setParams(p, { replace: true });
+    }
+  }, [requested, sid, params, setParams]);
 
   const status = useQuery({
     queryKey: ["stream", sid],
