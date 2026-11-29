@@ -139,7 +139,7 @@ test.describe("dashboard journey (seeded data)", () => {
 
     // Diagnostics
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Diagnostics" }).click();
-    await expect(page.getByRole("heading", { name: "Vector index consistency" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Vector store (pgvector)" })).toBeVisible();
     await expect(page.getByText("Consistent").first()).toBeVisible();
     await page.waitForLoadState("networkidle");
     await axe(page, "diagnostics");
