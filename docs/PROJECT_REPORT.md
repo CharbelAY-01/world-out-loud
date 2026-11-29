@@ -80,7 +80,7 @@ Status values: **Done** (implemented and verified by automated tests), **Done, v
 
 | Requirement | Implementation | Where | Verification | Status |
 |---|---|---|---|---|
-| Warnings without being asked (closed door in front of you) | (a) Proactive notices for newly seen door-like objects, stairs and readable text, opt-in, throttled. (b) Opt-in obstacle cue: optical-flow time-to-contact plus a detector/depth proximity check, vibration + "Careful, something may be close ahead." Never "safe" or "clear"; "can't tell if it is open or closed" when unsure. | `services/safety/proactive.py`, `services/safety/obstacle.py`, `services/webrtc/rooms.py` | `test_obstacle.py`, proactive engine tests, `test_call_voice_and_cues.py` | Partly (logic tested on synthetic video; walking accuracy on the phone not measured) |
+| Warnings without being asked (closed door in front of you) | (a) Proactive notices for newly seen door-like objects, stairs and readable text, opt-in, throttled. (b) Opt-in obstacle cue: optical-flow time-to-contact plus a detector/depth proximity check, vibration + a server-composed warning such as "Careful: a chair ahead, about 1 m. Step left." or "Stop! Something very close ahead." Never "safe" or "clear"; "can't tell if it is open or closed" when unsure. | `services/safety/proactive.py`, `services/safety/obstacle.py`, `services/webrtc/rooms.py` | `test_obstacle.py`, proactive engine tests, `test_call_voice_and_cues.py` | Partly (logic tested on synthetic video; walking accuracy on the phone not measured) |
 | Improving blurry or dark images before analysis | Gamma + non-local-means denoise + CLAHE for dark frames; CLAHE for low contrast; unsharp mask for mild blur; OCR on both versions, more confident reading kept; original kept | `image_processing/enhance.py`, `workers/frame_processor.py` | enhancement unit tests; vision evaluation (no measured OCR gain on the synthetic set, see 10.2) | Done |
 
 ### 2.5 Deliverables (proposal section 5)
@@ -205,7 +205,7 @@ flowchart TD
   K --> E["Enhance if dark, low contrast or mildly blurred<br/>original kept"]
   E --> O["EasyOCR on original and enhanced,<br/>keep the more confident reading"]
   E --> T["RT-DETR + OWL-ViT detections"]
-  O --> X["Blur faces (YuNet detection only)"]
+  O --> X["Blur faces in stored images (YuNet detection only)"]
   T --> X
   X --> M["Embeddings: MiniLM 384-d text,<br/>CLIP 512-d image"]
   M --> Y[("One transaction: frame, OCR spans,<br/>detections, vectors")]
@@ -246,7 +246,7 @@ Then assistance starts by itself every time the app opens: "Ready. Ask me anythi
 - The phone microphone joins the WebRTC session only after the user accepts. The server forwards audio only while the call is active. No call audio is recorded.
 - During a call the phone's own listener is released. The server cuts the call audio into utterances and recognises only "end the call", "mute" and "unmute" (`services/webrtc/call_voice.py`).
 
-**Obstacle cue (opt-in, off by default).** While the user has it on, the server samples the live video at 10 fps, computes Farneback optical flow on 160×120 grey frames, subtracts the median flow (hand shake) and estimates the time-to-contact in left / ahead / right bands. A cue needs TTC < 2.0 s in two consecutive samples, then a 2.5 s cooldown. A detector + depth proximity check runs once per second. The phone vibrates three times and says "Careful, something may be close ahead." It is an attention cue, not collision avoidance. Only the phone can switch it on.
+**Obstacle cue (opt-in, off by default).** While the user has it on, the server samples the live video at 10 fps, computes Farneback optical flow on 160×120 grey frames, subtracts the median flow (hand shake) and estimates the time-to-contact in left / ahead / right bands. A cue needs TTC < 2.0 s in two consecutive samples, then a 2.5 s cooldown. A detector + depth proximity check runs once per second. The server composes the sentence and the phone vibrates three times and says it, for example "Careful: a chair ahead, about 1 m. Step left." (level 1) or "Stop! Something very close ahead." (level 2: closer than about 0.8 m or time-to-contact under 1 s). It names the object when the detector knows it, gives the side, suggests a side to step to when one side is clearly more open, and can escalate from "careful" to "stop" even during the cooldown. While the gyroscope reports that the user is turning on the spot, the optical-flow cue is suppressed (turning makes the whole image move); the detector/depth check still runs. It is an attention cue, not collision avoidance. Only the phone can switch it on.
 
 **Retention and erase.**
 - A sweep every 5 minutes deletes frames older than the retention window (24 h default, editable in the dashboard) and removes orphan files.
@@ -542,9 +542,9 @@ The cost is one Docker container. A test checks that pgvector rankings equal a N
 | Noise filter | Segments without speech, very short clips and known Whisper hallucinations ("Thanks for watching") give `noise_only`; nothing is answered | `asr.py` (`keep_segment`, `is_noise_transcript`) |
 | Query parsing | Transparent EN/FR rules. Intents: `read_text`, `find_object`, `count`, `describe`, `identity`, `navigate`, `emotion`, `attribute`, `general`, `chat`. Also target objects (EN/FR synonyms), keywords, time scope, safety and crossing flags, and a `driving` flag | `retrieval/query_parser.py` |
 | Retrieval | Hybrid retrieval (section 6.4), top 3 frames, plus the current view and the latest WebRTC frame (at most 3 s old) for walking and open questions | `retrieval/hybrid.py` |
-| Evidence package | At most a few frames, their OCR text wrapped in `<ocr>` tags and declared untrusted data, detections with side (left/ahead/right) and rough distance, frame age | `answering.py` (`build_vlm_user_prompt`), `navigation.py` |
+| Evidence package | At most 2 frames (1 for a "right now" question), their OCR text wrapped in `<ocr>` tags and declared untrusted data, detections with side (left/ahead/right) and rough distance, frame age | `answering.py` (`build_vlm_user_prompt`), `navigation.py` |
 | Evidence-only composer | Deterministic EN/FR templates from OCR spans and detections. OCR confidence < 0.55 or a blurry frame → "I'm not sure. It might say …". If the user names content, only matching text may answer. An object not detected → "I'm not sure. I didn't see a … That doesn't mean there isn't one." A stale view states its age. | `answering.py` (`compose_evidence_answer`) |
-| VLM | Qwen3-VL-8B via a local llama.cpp server (127.0.0.1 only). Used for describe/general/attribute questions, for open questions that the stored evidence cannot answer (with the live frame), and for walking questions (facts only) | `vlm/adapter.py`, `answering.py` |
+| VLM | Qwen3-VL-8B via a local llama.cpp server (127.0.0.1 only). Used for describe/general/attribute questions, for open questions that the stored evidence cannot answer (with the live frame), and for walking questions (facts only). Reading, finding and counting questions are answered by the evidence-only composer from stored OCR and detections, which is why sign reading takes a fraction of a second | `vlm/adapter.py`, `answering.py` |
 | Walking questions | "Can I pass?", "which way?", "is the door open?": detections + depth + VLM facts in a fixed five-line format (Ahead / Left / Right / Way / Door). The app composes the sentence itself and ends with a careful suggestion. Crossings and traffic are never judged | `navigation.py` |
 | Verifier | Rejects VLM output that is empty, claims safety, claims an identity, quotes text not found in OCR (trigram similarity < 0.7), is longer than 3 sentences or 320 characters, echoes the prompt, is not a sentence, names colours, or is not French when French was asked. On rejection the evidence answer is used and the reason is logged | `safety/policy.py` (`verify_vlm_answer`) |
 | Pedestrian rule | "Should I park here?" or "can I drive here?": the user is on foot. The answer keeps what the signs say and adds "This looks like a parking area: cars may be moving here." (or "I describe what the camera sees for someone on foot…"). Never a "you can / cannot park" verdict | `answering.py` (`for_pedestrian`), `query_parser.py` |
@@ -633,14 +633,28 @@ The proposal's requirements and its two bonuses are covered in section 2. The pr
 | Keep-checking mode | After a walking answer, re-checks every 4 s for up to 60 s and speaks only when the way changes | `app_state.dart` (guiding), `navigation.py` | `test_navigation.py` (`state_key_for_keep_checking_mode`), `app_test.dart` |
 | Door state and width | "Is the door open?": focused check of the door; width spoken only when measurable (0.6–1.5 m, face-on) | `answering.py`, `navigation.py`, `services/depth/engine.py` | `test_depth.py` (width, edge-on door gets no width); phone (open and closed both correct) |
 | Phone orientation (accelerometer) | If the camera points at the floor (> 55° down) or the ceiling for 2 s, the phone says "Camera faces the floor. Raise the phone." / "Camera faces up. Lower the phone." (at most once a minute, EN/FR) | `sensing.dart` (`TiltMonitor`), `app_state.dart` | `sensing_test.dart` (tilt) |
-| Turning (gyroscope) | Detects turning on the spot; obstacle warnings are suppressed while turning (turning would cause false alarms); walking/turning state is shared with the helper | `sensing.dart` (`TurnDetector`), `rooms.py` | `sensing_test.dart`, `test_webrtc.py` |
+| Turning (gyroscope) | Detects turning on the spot; while turning, the optical-flow obstacle cue is suppressed (turning makes the whole image move, which would cause false alarms); the detector/depth proximity check keeps running | `sensing.dart` (`TurnDetector`), `rooms.py` | `sensing_test.dart`, `test_webrtc.py` |
 | Steps and floors | Step count ("how many steps?"); floor changes from the barometer (~0.12 hPa per metre, announced after ~2.6 m), by stairs or by lift | `sensing.dart` (`StepDetector`, `FloorTracker`) | `sensing_test.dart` (steps, barometer floors) |
 | Calls with no buttons | Helper calls → the phone says "{name} wants to talk. Say accept, or decline." and re-asks every 6 s if unclear; the user answers by speaking. "Call the assistant" rings the dashboard. During the call: "mute", "unmute", "end the call" (the server listens to the call audio for these three only). The microphone opens only after "accept". | `voice.dart` (`parseCallReply`), `app_state.dart`, `backend/app/services/webrtc/call_voice.py`, `call.py` | `voice_test.dart`, `app_test.dart`, `test_call_voice_and_cues.py`, `test_webrtc.py`; phone (accept, decline and "call the assistant" by voice) |
 | More kinds of questions | Count objects; "where did I see…?"; "what was here N minutes ago?"; describe the scene; time and date; greetings; identity and emotion questions refused | `services/retrieval/query_parser.py`, `answering.py` | `test_answers.py`, `test_navigation.py`, `test_language_and_safety.py` |
 | Proactive notices (opt-in) | "A door-like object may be visible", "new readable text": confidence threshold, per-key cooldown, de-duplication, priority door > stairs > text; never claims open/closed or clear | `backend/app/services/safety/proactive.py` | `test_security_privacy.py` (off by default, threshold, cooldown, de-duplication) |
 | Parking / driving questions | Read the sign and say what it means for someone on foot ("cars may be moving here"); never a verdict | `query_parser.py`, `answering.py` (`for_pedestrian`) | `test_pedestrian.py`; phone |
 | Voice control of the app | Pause / resume, stop assistance, speak English / French, slower / faster, repeat, status, help, erase my session (with spoken confirmation) | `voice.dart`, `app_state.dart` | `voice_test.dart`, `voice_flow_test.dart`; phone |
-| Dashboard tools | Analytics of measured latencies, diagnostics (models, pgvector integrity, errors), search, device pairing and approval, retention settings and purge | `apps/dashboard/src/pages/` | dashboard unit and end-to-end tests |
+| Listens only to the user | Drops talk not meant for it (no command, question or request, and no "assistant" / "World Out Loud" wake word); ignores its own voice while speaking and for 600 ms after, and screen-reader read-outs; adaptive voice detection (noise-floor tracking, calibration, minimum length so coughs and bangs are dropped, maximum utterance length) | `voice.dart` (`isForAssistant`, `isSelfEcho`, `Vad`), `app_state.dart` | `voice_test.dart` |
+| Follows the user's language | Every utterance is transcribed with language detection; if the user switches between English and French, answers, voice and warnings follow (from the sentence's function words when Whisper is unsure) | `app_state.dart` (`_followLanguage`), `voice.dart` (`textLanguage`) | `voice_test.dart`; phone |
+| Commands win, never silent | A command said while an answer is being prepared cancels that answer; a short vibration confirms "I heard you", another one says "still working" after 4 s | `app_state.dart` (`_commandWhileBusy`, `_thinkingCue`) | `app_test.dart` |
+| One button for sighted helpers | The whole screen is one context-dependent action: stop talking → cancel the question → pause → resume; "Hear instructions" on every setup screen | `app_state.dart` (`mainAction`), `ui/screens.dart` | `app_test.dart` |
+| Calls explained | When a call ends the phone says why: missed, declined, helper cancelled, connection lost, helper left | `app_state.dart` (`endReasonMessage`) | `app_test.dart` |
+| Robust session | Re-pairs by itself if its token is rejected; keeps the screen awake during assistance | `app_state.dart`, `main.dart` | `app_test.dart`, `voice_flow_test.dart` |
+| Phone settings | Speak answers and spoken status switches (falls back to the screen reader when no voice exists), speech rate, the list of detected sensors, unpair this phone; follows the system dark and high-contrast themes | `ui/screens.dart`, `ui/theme.dart` | `app_test.dart` |
+| Walking answer details | Framing hints ("turn the phone slightly left", "tilt the phone up", "scan slowly"), a note when the view is old or blurry; French walking answers (facts asked in English, then translated by the model) | `navigation.py` (`framing_hint`, `vlm_translate_prompt`), `answering.py` | `test_navigation.py` |
+| Camera covered or too dark | A nearly black frame gets "the camera may be covered or it is too dark" instead of a model call | `answering.py`, `tts/phrases.py` | black-frame detection tested (`test_image_processing.py`); the spoken message itself has no dedicated test |
+| Small talk | "Who are you", "what can you do", thanks, goodbye, time and date: short canned or model-filtered answers in the user's language | `answering.py` (`_chat`), `tts/phrases.py` | `test_navigation.py` |
+| Responsive walking answers | Background frame analysis pauses while a walking question runs, so the answer is not slowed down | `answering.py` (`cpu_hold`), `main.py` | `test_navigation.py` |
+| Dashboard tools | Analytics (answer latency, frame analysis time, abstention rate, feedback counts), diagnostics (models, pgvector integrity, errors), search, device pairing with a QR code and the mobile-app address, approval banner, retention settings and purge, theme picker (light, dark, high contrast) | `apps/dashboard/src/pages/` | dashboard unit and end-to-end tests |
+| Dashboard live view and calls | Call panel with measured microphone levels for helper and user, autoplay-blocked warning, WebRTC statistics (fps, jitter, loss, round-trip time, codec), live pipeline counters (kept, refreshed, rejected, dropped), the last obstacle warnings of the session, an emergency banner and an incoming-call ring on every page | `components/WebRtcLive.tsx`, `pages/Live.tsx`, `components/Shell.tsx` | dashboard unit and end-to-end tests |
+| Typed test questions | "Ask a test question" on the Q&A page runs the same retrieval and grounded-answer pipeline as a spoken question | `pages/QA.tsx` | dashboard end-to-end tests |
+| Web client extras | Transcript review and correction before sending (the original transcript is stored), history, voice picker, answer feedback, installable app, offline / server-down banner, secure-context explainer, feature detection, pairing prefilled from the QR code, HLS fallback transport | `apps/mobile-pwa/src/` | web unit and end-to-end tests |
 | Experiments and packaging | Seven Colab/local notebooks for model comparisons and evaluation; Docker Compose for the server and database | `notebooks/`, `compose.yaml` | executed notebooks 00, 01, 03, 04, 06 on CPU; Docker health check |
 
 ---
@@ -671,10 +685,10 @@ The proposal's requirements and its two bonuses are covered in section 2. The pr
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 328 passed |
+| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 329 passed |
 | Backend, real models | `pytest -q -m ml` | 9 passed |
-| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 282 passed, 2 skipped (need a live server) |
-| Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | 64 passed |
+| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 286 passed, 2 skipped (need a live server) |
+| Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | 67 passed |
 | Web client unit/component (Vitest) | `npm run test -w @wol/mobile-pwa` | 103 passed |
 | Dashboard end-to-end (Playwright + axe, synthetic phone) | `npm run e2e -w @wol/dashboard` | 11 passed, 1 skipped by design (desktop and tablet; axe 0 violations) |
 | Web client end-to-end (Playwright + axe, fake camera/mic) | `npm run e2e -w @wol/mobile-pwa` | 10 passed, 2 skipped by design (320 px, 390 px, landscape; axe 0 violations) |
@@ -823,6 +837,10 @@ Plan for consenting participants (at least 2; informed consent signed first; no 
 - WebRTC from the phone into the Docker server may not connect (container address not reachable). Use the native Windows run for phone demos.
 - The vision model needs the laptop's GPU server; without it, answers are evidence-only (OCR + object labels) and cannot describe layouts or actions.
 - One laptop, one admin; not production hosting.
+- Colour questions almost always end in "I'm not sure": the verifier rejects colour words because small models guess colours badly. This is deliberate.
+- A time-of-flight (depth) camera is detected and reported, but not used yet; distances come from the monocular depth model.
+- Notebooks 02 (OCR/detection benchmark) and 05 (speech experiments) were not executed; 00, 01, 03, 04 and 06 were run on the laptop CPU.
+- The end-to-end browser tests are run locally; CI runs the web client's end-to-end tests at one phone size, plus all unit and integration tests. Dependency audits in CI warn but do not block.
 
 ---
 
@@ -886,7 +904,7 @@ Notebooks `notebooks/00…06` reproduce the evaluations on a CPU or a free Colab
 | 3:35 | Dashboard Q&A: last answer → evidence frame, OCR box, score breakdown; Timeline search "exit" | Grounded evidence, multimedia search |
 | 4:15 | "Erase my session" → "yes" | Spoken counts; session gone from the dashboard |
 
-Optional bonus: "obstacle warnings on", walk slowly towards a wall: vibration + "Careful, something may be close ahead."
+Optional bonus: "obstacle warnings on", walk slowly towards a wall or a chair: vibration + a warning such as "Careful: something ahead, about 1 m." then "Stop! Something very close ahead."
 
 **Fallbacks.**
 
@@ -918,7 +936,7 @@ Commit history: see `git shortlog -sn`.
 ## 14. Lessons learned and future work
 
 **Lessons learned.**
-- The real phone found five bugs in one evening that hundreds of synthetic tests had not: network changes, real phrasings, weak language detection, and a parking question nobody had imagined.
+- The real phone found six bugs in one evening that hundreds of synthetic tests had not: network changes, real phrasings, weak language detection, and a parking question nobody had imagined.
 - Frame selection is what makes a CPU pipeline possible. About 3 s of analysis is spent only on kept frames; duplicates cost a few milliseconds.
 - A small VLM on CPU was slow and often ungrounded. A larger model on the integrated GPU plus a strict verifier and a deterministic fallback gave answers that are both useful and honest.
 - Keeping vectors in the same transactional database as the frames removed a whole class of consistency problems.
