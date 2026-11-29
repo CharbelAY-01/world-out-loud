@@ -618,6 +618,29 @@ A banner on every page announces a phone waiting for approval (with its number),
 
 An accessible browser app with Start assistance, Ask AI (tap to start, tap to send), Speak to a person, Repeat, Pause/Stop, Privacy (erase) and Settings. It streams by WebRTC; its MediaRecorder → ffmpeg → HLS path is the fallback transport. It is used for demos without the Android app and for automated end-to-end tests with Chromium's fake camera and microphone.
 
+### 8.4 Features beyond the brief
+
+The proposal's requirements and its two bonuses are covered in section 2. The project also includes the following features, which were not asked for but which a blind user needs. Each is implemented and covered by automated tests; the ones marked "phone" were also used on the real phone.
+
+| Feature | What it does | Where | Verified by |
+|---|---|---|---|
+| Where am I? | GPS fix → street, area and city from the phone's geocoder; never reads coordinates; says the area only when the fix is coarse (> 50 m) and states the accuracy | `apps/mobile-flutter/lib/src/sensing.dart`, `app_state.dart` (`whereAmI`) | `app_test.dart`, `voice_test.dart` (EN/FR phrasings); phone |
+| Which way am I facing? | Compass heading of the back camera (gravity + magnetic field), spoken as a cardinal direction | `sensing.dart` (`CompassMath`) | `sensing_test.dart` (north ≈ 0°, east ≈ 90°) |
+| Location sharing (opt-in) | "Share my location" / "stop sharing": the position goes to the helper only while sharing is on | `app_state.dart`, `backend/app/services/webrtc/rooms.py` | `app_test.dart`, `test_webrtc.py` |
+| Emergency | "Emergency": shares the position once (even if sharing is off) and calls the helper | `app_state.dart` (`emergency`), `rooms.py` | `app_test.dart`, `test_webrtc.py` |
+| Helper's live map | The shared position on Google Maps (default), satellite or OpenStreetMap | `apps/dashboard/src/components/PhoneMap.tsx`, `GoogleMapEmbed.tsx` | `phoneMap.test.tsx` |
+| Walking guidance | "Can I pass?": live frame + detections + depth + vision model → what is ahead / left / right, rough distances, a careful suggestion; never "safe" | `backend/app/services/navigation.py`, `answering.py` | `test_navigation.py`, `test_depth.py`; phone |
+| Keep-checking mode | After a walking answer, re-checks every 4 s for up to 60 s and speaks only when the way changes | `app_state.dart` (guiding), `navigation.py` | `test_navigation.py` (`state_key_for_keep_checking_mode`), `app_test.dart` |
+| Door state and width | "Is the door open?": focused check of the door; width spoken only when measurable (0.6–1.5 m, face-on) | `answering.py`, `navigation.py`, `services/depth/engine.py` | `test_depth.py` (width, edge-on door gets no width); phone (open and closed both correct) |
+| Movement sensors | Step count, turning, "tilt the phone up/down" hints, floor changes from the barometer (by stairs or by lift) | `sensing.dart` | `sensing_test.dart` (steps, tilt, barometer floors) |
+| Calls by voice | "Call the assistant", accept / decline by voice while ringing; during the call "mute", "unmute", "end the call" (server listens to the call audio for these three only) | `voice.dart`, `backend/app/services/webrtc/call_voice.py`, `call.py` | `voice_test.dart`, `test_call_voice_and_cues.py`, `test_webrtc.py`; phone |
+| More kinds of questions | Count objects; "where did I see…?"; "what was here N minutes ago?"; describe the scene; time and date; greetings; identity and emotion questions refused | `services/retrieval/query_parser.py`, `answering.py` | `test_answers.py`, `test_navigation.py`, `test_language_and_safety.py` |
+| Proactive notices (opt-in) | "A door-like object may be visible", "new readable text": confidence threshold, per-key cooldown, de-duplication, priority door > stairs > text; never claims open/closed or clear | `backend/app/services/safety/proactive.py` | `test_security_privacy.py` (off by default, threshold, cooldown, de-duplication) |
+| Parking / driving questions | Read the sign and say what it means for someone on foot ("cars may be moving here"); never a verdict | `query_parser.py`, `answering.py` (`for_pedestrian`) | `test_pedestrian.py`; phone |
+| Voice control of the app | Pause / resume, stop assistance, speak English / French, slower / faster, repeat, status, help, erase my session (with spoken confirmation) | `voice.dart`, `app_state.dart` | `voice_test.dart`, `voice_flow_test.dart`; phone |
+| Dashboard tools | Analytics of measured latencies, diagnostics (models, pgvector integrity, errors), search, device pairing and approval, retention settings and purge | `apps/dashboard/src/pages/` | dashboard unit and end-to-end tests |
+| Experiments and packaging | Seven Colab/local notebooks for model comparisons and evaluation; Docker Compose for the server and database | `notebooks/`, `compose.yaml` | executed notebooks 00, 01, 03, 04, 06 on CPU; Docker health check |
+
 ---
 
 ## 9. Privacy, security and ethics
