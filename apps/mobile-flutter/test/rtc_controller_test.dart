@@ -204,6 +204,67 @@ void main() {
     expect(c.state, RtcState.stopped);
   });
 
+  group('recovery after a network change (real-phone bug: stuck in "reconnecting")', () {
+    late List<FakeChannel> sockets;
+    late RtcController r;
+
+    setUp(() {
+      sockets = [];
+      r = RtcController(
+        signalUri: Uri.parse('wss://192.168.1.20:8443/api/v1/rtc/signal'),
+        token: 'device-token',
+        sessionId: 's1',
+        media: media,
+        channelFactory: (_) async {
+          final s = FakeChannel();
+          sockets.add(s);
+          return s;
+        },
+        connectTimeout: const Duration(milliseconds: 400),
+        random: _FixedRandom(),
+      );
+    });
+
+    tearDown(() async => r.stop());
+
+    test('a failed peer is retried on a NEW signaling socket, which re-offers', () async {
+      await r.start();
+      await pump();
+      await sockets.single.receive(ready());
+      media.peer.state!('connected');
+      await pump();
+      expect(r.state, RtcState.live);
+      media.peer.state!('failed'); // the Wi-Fi path went silent
+      await pump();
+      expect(r.state, RtcState.reconnecting);
+      await Future<void>.delayed(const Duration(milliseconds: 1050)); // first back-off (1 s)
+      expect(sockets, hasLength(2), reason: 'never reuse the possibly half-open socket');
+      expect(sockets.first.closed, isTrue);
+      await sockets.last.receive(ready());
+      expect(sockets.last.ofType('offer'), hasLength(1));
+      media.peer.state!('connected');
+      await pump();
+      expect(r.state, RtcState.live);
+    });
+
+    test('no "ready" from the laptop in time: the socket is closed and another attempt is scheduled', () async {
+      await r.start();
+      await pump();
+      await Future<void>.delayed(const Duration(milliseconds: 500)); // > connectTimeout, no ready
+      expect(sockets.single.closed, isTrue);
+      expect(r.state, RtcState.reconnecting);
+    });
+
+    test('camera found closed when re-offering: it is reopened, not skipped silently', () async {
+      await r.start();
+      await pump();
+      media.camera = false; // e.g. released by the system meanwhile
+      await sockets.single.receive(ready());
+      expect(media.camera, isTrue);
+      expect(sockets.single.ofType('offer'), hasLength(1));
+    });
+  });
+
   test('backoff doubles and is capped at 15 s', () {
     final noJitter = _FixedRandom();
     expect(backoffDelay(0, random: noJitter).inMilliseconds, 1000);

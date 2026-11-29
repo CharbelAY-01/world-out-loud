@@ -196,7 +196,7 @@ class RtcController extends ChangeNotifier {
   bool _userMuted = false;
   bool _obstacleCues = false;
   bool _signalingOpen = false;
-  Timer? _retry, _ping, _connectTimer, _disconnectTimer;
+  Timer? _retry, _ping, _connectTimer, _disconnectTimer, _readyTimer;
   DateTime _lastPong = DateTime.now();
 
   bool get callConsented => _callConsented;
@@ -290,6 +290,11 @@ class RtcController extends ChangeNotifier {
       onError: (_) => _onClosed(ch),
       cancelOnError: true,
     );
+    // no "ready" from the laptop in time: close this socket, which schedules the next attempt
+    _readyTimer?.cancel();
+    _readyTimer = Timer(connectTimeout, () {
+      if (_ch == ch && !_signalingOpen && !_stopped) unawaited(ch.close(4000, 'no ready'));
+    });
   }
 
   void _onClosed(SignalChannel ch) {
@@ -336,16 +341,32 @@ class RtcController extends ChangeNotifier {
     _emit(Reconnecting(next, maxAttempts));
     _retry = Timer(backoffDelay(next - 1, random: _random), () {
       if (_stopped) return;
-      if (_ch != null && _signalingOpen) {
-        unawaited(_negotiate());
-      } else {
-        unawaited(_connect());
-      }
+      unawaited(_freshSignaling());
     });
   }
 
+  /// Every retry starts from a NEW signaling socket. After a network change (seen on a real phone: Android
+  /// brought up mobile data next to the Wi-Fi) the old socket can stay half-open: an offer sent on it never
+  /// reaches the laptop, while new connections work. Reusing it left the app stuck in "reconnecting".
+  Future<void> _freshSignaling() async {
+    if (_stopped) return;
+    final old = _ch;
+    if (old != null) {
+      _ch = null;
+      _signalingOpen = false;
+      _ping?.cancel();
+      _readyTimer?.cancel();
+      await _sub?.cancel();
+      _sub = null;
+      _dropCall('phone_disconnected');
+      unawaited(old.close(4000, 'reconnect'));
+    }
+    await _closePc();
+    await _connect();
+  }
+
   void _clearTimers() {
-    for (final t in [_retry, _ping, _connectTimer, _disconnectTimer]) {
+    for (final t in [_retry, _ping, _connectTimer, _disconnectTimer, _readyTimer]) {
       t?.cancel();
     }
   }
@@ -382,6 +403,7 @@ class RtcController extends ChangeNotifier {
             ? d['operator_name'] as String
             : call.operatorName;
         _signalingOpen = true;
+        _readyTimer?.cancel();
         _set(() => call = call.copyWith(operatorName: name));
         if (d['call'] is Map) _updateCall(Map<String, dynamic>.from(d['call'] as Map));
         _lastPong = DateTime.now();
@@ -459,7 +481,16 @@ class RtcController extends ChangeNotifier {
   }
 
   Future<void> _negotiate() async {
-    if (_stopped || !media.cameraOn) return;
+    if (_stopped) return;
+    if (!media.cameraOn) {
+      // never give up silently (that left the app stuck in "reconnecting"): reopen the camera or fail clearly
+      try {
+        await media.openCamera();
+      } on CameraError {
+        return _fail(RtcError.camera);
+      }
+      if (_stopped) return;
+    }
     await _closePc();
     PeerHandle pc;
     try {
