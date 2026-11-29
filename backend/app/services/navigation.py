@@ -3,7 +3,7 @@
 The user walking needs something useful, not "I'm not sure". The answer describes what the camera shows right
 now, in walking terms (ahead / left / right, rough distance, whether a door looks open) and ends with a careful
 suggestion ("The right side looks more open. Move slowly and check with your cane."). It never says that anything
-is safe or clear and never guarantees a path (project specification): wording is "looks", the cane/guide dog stays primary.
+is safe or clear and never guarantees a path (project ground rules): wording is "looks", the cane/guide dog stays primary.
 
 Evidence used (all from the current frame, nothing from memory):
 * object detections (RT-DETR + OWL-ViT) -> side and a rough distance from the box height and the typical real

@@ -19,7 +19,7 @@ What it does NOT do
 It is an attention cue, not collision avoidance. It misses obstacles (textureless surfaces, low objects
 outside the view, things moving toward a stationary user are only partly handled, darkness), it can fire
 falsely (camera tilted down toward the floor, fast forward motion past things), and it never says a path is
-clear. The wording sent to the user is "may be", never "safe" - see ``docs/architecture/OBSTACLE_CUE.md``.
+clear. The wording sent to the user is "may be", never "safe" - see ``docs/PROJECT_REPORT.md`` (obstacle cue).
 """
 
 from __future__ import annotations

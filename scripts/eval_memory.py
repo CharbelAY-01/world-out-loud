@@ -239,6 +239,6 @@ def eval_memory(save: Any, wilson: Any, pct: Any) -> None:
     lines += [
         "",
         "Answer mode: deterministic evidence-only (VLM disabled by default on CPU). Human review of these "
-        "answers is still required for the final report (see TEST_CASES.md).",
+        "answers is still required for the final report (see docs/PROJECT_REPORT.md).",
     ]
     save("memory_eval", {"retrieval": ret_rows, "answers": ans_rows, "mrr": mrr}, "\n".join(lines) + "\n")
