@@ -11,7 +11,7 @@ PostgreSQL database as the frame metadata. Consequences:
 
 Scores keep the semantics of the former FAISS inner-product index: vectors are L2-normalised, so
 ``similarity = 1 - cosine_distance`` equals their inner product. Exact search is used (a few thousand vectors at
-most under the retention policy); the scale-up path is an HNSW index per space, see docs/ADR.md.
+most under the retention policy); the scale-up path is an HNSW index per space, see docs/PROJECT_REPORT.md.
 """
 
 from __future__ import annotations

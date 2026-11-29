@@ -1,6 +1,6 @@
 """Schema of the multimedia memory database (PostgreSQL 17 + pgvector).
 
-See docs/architecture/DATA_MODEL.md for the ERD. All timestamps are ``timestamptz`` in UTC, JSON columns are
+See docs/PROJECT_REPORT.md for the ERD. All timestamps are ``timestamptz`` in UTC, JSON columns are
 JSONB, frame text is indexed for full-text (generated ``tsvector``) and fuzzy (trigram) search, and the
 embedding vectors live in the same database as pgvector ``vector`` values.
 """
