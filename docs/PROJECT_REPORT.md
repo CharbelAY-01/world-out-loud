@@ -685,7 +685,7 @@ The proposal's requirements and its two bonuses are covered in section 2. The pr
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 329 passed |
+| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 331 passed |
 | Backend, real models | `pytest -q -m ml` | 9 passed |
 | Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 286 passed, 2 skipped (need a live server) |
 | Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | 67 passed |
