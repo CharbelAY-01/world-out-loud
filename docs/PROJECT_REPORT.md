@@ -646,13 +646,15 @@ An accessible browser app with Start assistance, Ask AI (tap to start, tap to se
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | {{BACKEND_TESTS}} |
-| Backend, real models | `pytest -q -m ml` | {{BACKEND_ML_TESTS}} |
-| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | {{FLUTTER_TESTS}} |
-| Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | {{DASHBOARD_UNIT}} |
-| Web client unit/component (Vitest) | `npm run test -w @wol/mobile-pwa` | {{PWA_UNIT}} |
-| Dashboard end-to-end (Playwright + axe, synthetic phone) | `npm run e2e -w @wol/dashboard` | {{DASHBOARD_E2E}} |
-| Web client end-to-end (Playwright + axe, fake camera/mic) | `npm run e2e -w @wol/mobile-pwa` | {{PWA_E2E}} |
+| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 328 passed |
+| Backend, real models | `pytest -q -m ml` | 9 passed |
+| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 282 passed, 2 skipped (need a live server) |
+| Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | 64 passed |
+| Web client unit/component (Vitest) | `npm run test -w @wol/mobile-pwa` | 103 passed |
+| Dashboard end-to-end (Playwright + axe, synthetic phone) | `npm run e2e -w @wol/dashboard` | 11 passed, 1 skipped by design (desktop and tablet; axe 0 violations) |
+| Web client end-to-end (Playwright + axe, fake camera/mic) | `npm run e2e -w @wol/mobile-pwa` | 10 passed, 2 skipped by design (320 px, 390 px, landscape; axe 0 violations) |
+
+All suites were run on 2026-11-29 on the development laptop (Windows 11, Intel Core Ultra 7 258V). Under heavy load (live phone session, vision model and two test servers at once) a few WebRTC tests timed out once; each passed when re-run on a quiet machine (backend WebRTC 10/10, dashboard WebRTC 2/2). The security scan (pip-audit) reports no known vulnerabilities after two indirect dependencies were raised to patched versions (dnspython 2.9.2, opentelemetry-api 1.45.2).
 
 CI (`.github/workflows/ci.yml`) runs lint, format, types, the deterministic backend tests with a PostgreSQL + pgvector service, pip-audit, frontend tests and builds, Flutter tests, and the web E2E with a fake camera. Real-model tests are a separate manual workflow (`ml-tests.yml`).
 
@@ -744,10 +746,13 @@ Setup: Samsung Galaxy S26 Ultra (SM-S948B, Android 16) running the Android app b
 | Scene question (EN) | "What's in front of me?" | Answered in 4.9 s server time | VLM mode |
 | Scene question (FR) | « Qu'est-ce qu'il y a devant moi ? » | Answered in French | |
 | Sign reading | Pointed at a sign | Read "ADMIN PARKING ONLY" in 0.13–0.36 s | Evidence mode (OCR) |
-| Door questions | Asked about a door | Answered with walking guidance | Correctness of open/closed not scored |
+| Door questions | Asked about the same door closed, then open (EN and FR) | Closed and open both reported correctly, with distances | Confirmed by the tester |
 | VLM latency | All VLM answers in the session | 2.8–6.3 s server time each | |
 | Helper calls the user | Dashboard *Call user*; user declined by voice | Worked | |
 | User calls the helper | User said "call the assistant"; dashboard rang; helper answered in 3 s; helper ended the call | Worked | Two-way audio |
+| Parking question | "Can I park here?" in front of a parking sign (after the fix) | Sign text + "cars may be moving here", no verdict | 0.4 s, evidence mode |
+| Stop and reopen | "Stop assistance", then the app reopened | Session ended; assistance restarted by itself | |
+| Erase by voice | "Erase my session", confirmed with "yes" | Session erased; a fresh session started | |
 | Network change | Android brought up mobile data next to Wi-Fi | Failed at first (stuck "reconnecting"); fixed the same night with regression tests | See 10.5 |
 | Phone as the hotspot | Laptop joined the test phone's own hotspot | WebRTC failed | Known limit, section 10.7 |
 
@@ -761,6 +766,7 @@ Each fix has regression tests.
 | Live video stuck "reconnecting" after Android brought up mobile data next to Wi-Fi | The old signaling socket stayed half-open; offers sent on it never arrived | A fresh signaling socket and peer on every retry; 20 s ready/connect watchdogs; camera reopened if it was closed, otherwise a spoken failure instead of silence | `apps/mobile-flutter/test/rtc_controller_test.dart` |
 | "Should I park here?" got a driver's verdict | No rule for parking/driving questions | Pedestrian answer: sign text + "cars may be moving here", never a verdict | `backend/tests/test_pedestrian.py` |
 | An English question answered in French | Whisper's language guess was weak on a short question | When detection is unsure, the language is decided from the function words of the sentence | `voice_test.dart` (`textLanguage`) |
+| The dashboard's Live page stayed on an ended session after the phone started a new one | The page kept the session from its address | It follows the same phone's newer live session | `apps/dashboard/src/test/liveSession.test.ts` |
 | Windows socket-reset errors filled the server log | Normal connection resets on Windows logged as errors | Logged at debug level | `backend/tests/test_event_loop.py` |
 
 ### 10.6 User feedback
