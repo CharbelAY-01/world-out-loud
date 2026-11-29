@@ -170,6 +170,64 @@ void main() {
     for (final e in cases.entries) {
       test('"${e.key}" -> ${e.value.name}', () => expect(parseCommand(e.key), e.value));
     }
+
+    // the spoken help names every main command, in words the parser really accepts (EN and FR)
+    const helpCommands = {
+      Lang.en: {
+        'where am I': VoiceCommand.whereAmI,
+        'which way am I facing': VoiceCommand.facing,
+        'how many steps': VoiceCommand.steps,
+        'keep checking': VoiceCommand.guide,
+        'or stop': null, // "stop" (stopTalking) also ends checking
+        'emergency': VoiceCommand.emergency,
+        'share my location': VoiceCommand.locationOn,
+        'stop sharing my location': VoiceCommand.locationOff,
+        'call the assistant': VoiceCommand.callHelper,
+        'repeat': VoiceCommand.repeat,
+        'pause': VoiceCommand.pause,
+        'resume': VoiceCommand.resume,
+        'speak French': VoiceCommand.speakFrench,
+        'slower': VoiceCommand.slower,
+        'faster': VoiceCommand.faster,
+        'status': VoiceCommand.status,
+        'erase my session': VoiceCommand.erase,
+        'stop assistance': VoiceCommand.stopAssistance,
+      },
+      Lang.fr: {
+        'où suis-je': VoiceCommand.whereAmI,
+        'dans quelle direction suis-je': VoiceCommand.facing,
+        'combien de pas': VoiceCommand.steps,
+        'continue de vérifier': VoiceCommand.guide,
+        'ou arrête': null,
+        'urgence': VoiceCommand.emergency,
+        'partage ma position': VoiceCommand.locationOn,
+        'arrête de partager ma position': VoiceCommand.locationOff,
+        'appelle l’assistant': VoiceCommand.callHelper,
+        'répète': VoiceCommand.repeat,
+        'pause': VoiceCommand.pause,
+        'reprends': VoiceCommand.resume,
+        'parle anglais': VoiceCommand.speakEnglish,
+        'plus lentement': VoiceCommand.slower,
+        'plus vite': VoiceCommand.faster,
+        'état': VoiceCommand.status,
+        'efface ma session': VoiceCommand.erase,
+        'arrête l’assistance': VoiceCommand.stopAssistance,
+      },
+    };
+    for (final lang in helpCommands.keys) {
+      test('spoken help (${lang.code}) lists the main commands, each one understood', () {
+        final help = tr(lang, 'voice.help');
+        expect(help.split(RegExp(r'[.!?]\s')).length, lessThanOrEqualTo(4), reason: 'listenable: few sentences');
+        for (final e in helpCommands[lang]!.entries) {
+          expect(help, contains(e.key), reason: 'help mentions "${e.key}"');
+          if (e.value != null) {
+            final c = e.value == VoiceCommand.resume ? parsePausedCommand(e.key) : parseCommand(e.key);
+            expect(c, e.value, reason: '"${e.key}" is understood');
+          }
+        }
+        expect(parseCommand(lang == Lang.en ? 'stop' : 'arrête'), VoiceCommand.stopTalking);
+      });
+    }
     for (final q in [
       'What does the sign say?',
       'Can you help me read this sign?',
