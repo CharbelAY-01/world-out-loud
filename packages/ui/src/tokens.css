@@ -28,7 +28,7 @@
   --wol-dur-slow: 500ms; /* layout, page entrances */
   --wol-ease: cubic-bezier(0.22, 1, 0.36, 1);
 
-  /* light theme (default) — Apple-like neutrals, one blue accent; contrast in docs/ux/APPLE_REDESIGN.md */
+  /* light theme (default) — Apple-like neutrals, one blue accent; contrast checked by the axe tests */
   --wol-bg: #f5f5f7;
   --wol-surface: #ffffff;
   --wol-surface-2: #ebebf0;
