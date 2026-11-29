@@ -55,3 +55,7 @@ Thumbs.db
 .pw_install.log
 datasets/speech_fixtures/
 datasets/synthetic_fixtures/out/
+
+# screenshots and result images written by the end-to-end test runs (kept locally only)
+**/e2e/screenshots/
+apps/mobile-pwa/e2e-integrated/results/*.png

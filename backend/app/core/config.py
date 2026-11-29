@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     stream_chunk_queue: int = 256
     analysis_queue_size: int = 6
 
-    # --- frame selection thresholds (see docs/architecture/AI_PIPELINE.md) ---
+    # --- frame selection thresholds (see docs/PROJECT_REPORT.md) ---
     blur_threshold: float = 60.0  # variance of Laplacian on 640px-wide grey frame
     dark_threshold: float = 55.0  # mean luminance 0..255
     bright_threshold: float = 215.0
