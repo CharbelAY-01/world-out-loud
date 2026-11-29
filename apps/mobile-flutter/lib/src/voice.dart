@@ -325,6 +325,100 @@ String normalizeSpeech(String s) {
   return b.toString().replaceAll(RegExp(r"[^a-z0-9' ]+"), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
 }
 
+const _enWords = {
+  'the',
+  'is',
+  'are',
+  'what',
+  'whats',
+  'where',
+  'can',
+  'could',
+  'i',
+  'im',
+  'my',
+  'this',
+  'that',
+  'there',
+  'here',
+  'it',
+  'of',
+  'to',
+  'do',
+  'does',
+  'did',
+  'you',
+  'how',
+  'which',
+  'should',
+  'say',
+  'says',
+  'front',
+  'see',
+  'am',
+  'please',
+  'passed',
+  'just',
+  'any',
+  'read',
+  'tell',
+};
+const _frWords = {
+  'le',
+  'la',
+  'les',
+  'est',
+  'qu',
+  'que',
+  'quoi',
+  'ou',
+  'je',
+  'j',
+  'moi',
+  'mon',
+  'ma',
+  'ce',
+  'cette',
+  'il',
+  'y',
+  'devant',
+  'panneau',
+  'dit',
+  'peux',
+  'suis',
+  'c',
+  'quel',
+  'quelle',
+  'des',
+  'du',
+  'de',
+  'un',
+  'une',
+  'sur',
+  'ici',
+  'lis',
+  'vois',
+  'ecrit',
+  'porte',
+  'puis',
+  'garer',
+};
+
+/// The language of a whole sentence from its small function words, when Whisper's own guess is unsure
+/// (real phone: "Can I park here?" was answered in French because Whisper's language guess was weak).
+/// Returns null for short or mixed input, so single words like "pause" never switch the language.
+String? textLanguage(String text) {
+  final words = normalizeSpeech(text).replaceAll("'", ' ').split(' ').where((w) => w.isNotEmpty);
+  var en = 0, fr = 0;
+  for (final w in words) {
+    if (_enWords.contains(w)) en++;
+    if (_frWords.contains(w)) fr++;
+  }
+  if (en >= 2 && en >= 2 * fr + 1) return 'en';
+  if (fr >= 2 && fr >= 2 * en + 1) return 'fr';
+  return null;
+}
+
 /// Short spoken commands (EN/FR) handled on the phone; anything else is a question for the AI.
 ///
 /// The WHOLE utterance must be the command (politeness words aside), so a question that merely contains

@@ -25,6 +25,23 @@ Uint8List syllables(double seconds) {
 }
 
 void main() {
+  group('language of a sentence from its words (real phone: English question answered in French)', () {
+    test('whole sentences are recognised', () {
+      expect(textLanguage('Can I park here?'), 'en');
+      expect(textLanguage('What does the sign say?'), 'en');
+      expect(textLanguage('What did the sign I just passed say?'), 'en');
+      expect(textLanguage("Qu'est-ce qu'il y a devant moi ?"), 'fr');
+      expect(textLanguage("C'est quoi ce panneau ?"), 'fr');
+      expect(textLanguage('Est-ce que je peux me garer ici ?'), 'fr');
+    });
+    test('single words and mixed or unknown input never decide', () {
+      expect(textLanguage('Pause'), isNull);
+      expect(textLanguage('Status'), isNull);
+      expect(textLanguage('OK'), isNull);
+      expect(textLanguage(''), isNull);
+    });
+  });
+
   group('voice-activity detector', () {
     test('silence never produces an utterance', () {
       expect(run(Vad(), [silencePcm(5)]), isEmpty);

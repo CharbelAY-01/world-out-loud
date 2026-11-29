@@ -929,8 +929,10 @@ class AppState extends ChangeNotifier {
   Future<void> _followLanguage(Transcript tr, String text) async {
     final heard = tr.language;
     final sure = (tr.languageProbability ?? 0) >= 0.7 && text.split(' ').length >= 2;
-    if (heard == null || !sure || heard == lang.code || (heard != 'en' && heard != 'fr')) return;
-    await chooseLanguage(langFromCode(heard), fromVoice: true); // answers, voice and warnings follow the user
+    // the words themselves decide first (reliable for whole sentences); Whisper's guess only when it is sure
+    final target = textLanguage(text) ?? (sure && (heard == 'en' || heard == 'fr') ? heard : null);
+    if (target == null || target == lang.code) return;
+    await chooseLanguage(langFromCode(target), fromVoice: true); // answers, voice and warnings follow the user
   }
 
   int _lastObstacleLevel = 0;
