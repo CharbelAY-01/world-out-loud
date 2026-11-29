@@ -13,6 +13,7 @@ import {
   Radio,
   Search,
   Settings,
+  Siren,
   Smartphone,
   Stethoscope,
   WifiOff,
@@ -25,7 +26,8 @@ import { api, errorMessage } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useEvents } from "../lib/events";
 import { installSoundUnlock, useRinger } from "../lib/ringer";
-import { useHealth, useModels, useOnline } from "../lib/hooks";
+import { fmtTime } from "../lib/format";
+import { useDevices, useHealth, useModels, useOnline, useSessions } from "../lib/hooks";
 import { FrameDrawerHost } from "./FrameDrawer";
 import { Btn } from "./ui";
 
@@ -160,6 +162,51 @@ export function IncomingCallBanner() {
       <Link to={`/live?session=${c.session_id}`} className="font-semibold text-accent-text underline">
         Open call
       </Link>
+    </div>
+  );
+}
+
+/**
+ * App-wide alarm when a phone user says "emergency": shown on every page (the helper may be anywhere in the
+ * dashboard), rings until the helper presses "I have seen it", and links to that session's live view.
+ */
+export function EmergencyBanner() {
+  const { emergencies, dismissEmergency } = useEvents();
+  const sessions = useSessions();
+  const devices = useDevices();
+  const loc = useLocation();
+  useEffect(installSoundUnlock, []);
+  useRinger(emergencies.length > 0, "🚨 Emergency from the user");
+  if (!emergencies.length) return null;
+  const e = emergencies[0]!;
+  const s = sessions.data?.find((x) => x.id === e.session_id);
+  const device = s?.device_id ? devices.data?.find((d) => d.id === s.device_id)?.name : undefined;
+  const who = device ?? s?.label ?? `session ${e.session_id.slice(0, 6)}`;
+  const onLive = loc.pathname.startsWith("/live") && new URLSearchParams(loc.search).get("session") === e.session_id;
+  return (
+    <div
+      role="alert"
+      aria-label={`Emergency from ${who}`}
+      className="wol-fade flex flex-wrap items-center gap-3 border-b-2 border-danger bg-danger-bg px-6 py-3 text-sm text-text md:px-10"
+    >
+      <Siren aria-hidden="true" className="h-4 w-4 text-danger motion-safe:animate-pulse" />
+      <span className="flex-1">
+        <strong className="font-semibold">Emergency: the user asked for help.</strong> From {who} at{" "}
+        <time dateTime={e.ts}>{fmtTime(e.ts)}</time>.{" "}
+        {e.location ? "Position shared in the live view." : "The phone could not share a position."}
+        {emergencies.length > 1 && <span className="text-muted"> {emergencies.length - 1} more.</span>}
+      </span>
+      {!onLive && (
+        <Link
+          to={`/live?session=${e.session_id}`}
+          className="rounded-full bg-accent px-4 py-1.5 font-semibold text-on-accent transition-transform duration-fast active:scale-[0.98]"
+        >
+          Open live view
+        </Link>
+      )}
+      <Btn variant="ghost" size="sm" onClick={() => dismissEmergency(e.session_id)}>
+        I have seen it
+      </Btn>
     </div>
   );
 }
@@ -309,6 +356,7 @@ export function Shell() {
           </div>
         </header>
         <ConnectivityBanner />
+        <EmergencyBanner />
         <PairRequestBanner />
         <IncomingCallBanner />
         <main id="main" ref={mainRef} tabIndex={-1} className="mx-auto max-w-[1360px] px-4 py-8 focus:outline-none focus-visible:shadow-none md:px-10 md:py-10">

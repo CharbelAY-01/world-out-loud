@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SessionOut } from "@wol/shared-types";
 import { Alert, Badge, EmptyState, LiveRegion, Skeleton } from "@wol/ui";
-import { BellRing, Radio, VideoOff } from "lucide-react";
+import { BellRing, Radio, TriangleAlert, VideoOff } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { FrameCard } from "../components/FrameCard";
@@ -54,7 +54,7 @@ export function LivePage() {
   const requested = params.get("session");
   const sid = resolveLiveSession(sessions.data, requested);
   const session = sessions.data?.find((s) => s.id === sid);
-  const { notices, stages, activity } = useEvents();
+  const { notices, stages, activity, obstacleCues } = useEvents();
   useEffect(() => {
     // keep the address bar and the session picker on the session actually shown
     if (requested && sid && sid !== requested) {
@@ -112,6 +112,7 @@ export function LivePage() {
 
   const sessionNotices = useMemo(() => notices.filter((n) => n.session_id === sid), [notices, sid]);
   const latestNotice = sessionNotices[0];
+  const sessionCues = useMemo(() => obstacleCues.filter((c) => c.session_id === sid).slice(0, 5), [obstacleCues, sid]);
   useEffect(() => {
     if (latestNotice) setAnnounce(`Proactive notice: ${latestNotice.text}`);
   }, [latestNotice]);
@@ -333,6 +334,26 @@ export function LivePage() {
                           View frame
                         </button>
                       </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </Panel>
+
+            <Panel title="Obstacle warnings" description="Last warnings sent to the phone (opt-in on the phone). Received while this page is open.">
+              {sessionCues.length === 0 ? (
+                <EmptyState title="No obstacle warnings" icon={<TriangleAlert className="h-5 w-5" />}>
+                  Warnings appear here when the phone user has them on and something seems close.
+                </EmptyState>
+              ) : (
+                <ol className="space-y-2" aria-label="Recent obstacle warnings">
+                  {sessionCues.map((c, i) => (
+                    <li key={`${c.ts}-${i}`} className="rounded-md border border-border p-3">
+                      <div className="flex items-center justify-between gap-2 text-xs text-muted">
+                        <span>{c.level === 2 ? "Stop" : "Careful"}{c.position ? ` · ${humanize(c.position)}` : ""}</span>
+                        <time dateTime={c.ts}>{fmtTime(c.ts)}</time>
+                      </div>
+                      <p className="mt-1 text-sm">{c.text ?? `Something may be close ${c.position ?? "ahead"}.`}</p>
                     </li>
                   ))}
                 </ol>

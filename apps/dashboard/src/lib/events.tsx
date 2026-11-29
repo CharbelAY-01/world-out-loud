@@ -16,6 +16,24 @@ export interface CallEvent {
   duration_s: number | null;
   last_end_reason: string | null;
 }
+/** The phone user said "emergency" (event `emergency`, sent to admins by the WebRTC room; not yet in shared-types). */
+export interface EmergencyEvent {
+  type: "emergency";
+  ts: string;
+  session_id: string;
+  location: { lat: number; lon: number; acc_m: number | null; heading: number | null; time: string } | null;
+}
+/** An obstacle warning sent to the phone (event `obstacle_cue`, admins only; not yet in shared-types). */
+export interface ObstacleCueEvent {
+  type: "obstacle_cue";
+  ts: string;
+  session_id: string;
+  position?: string;
+  level?: number;
+  text?: string;
+  source?: string;
+  ttc_s?: number | null;
+}
 type StreamStatusEvent = Extract<LiveEvent, { type: "stream_status" }> & { transport?: string };
 
 interface EventsValue {
@@ -31,6 +49,12 @@ interface EventsValue {
   resetNewFrames: () => void;
   /** Latest human-call state per session, received while this tab was open. */
   calls: Record<string, CallEvent>;
+  /** Emergencies not yet acknowledged by this helper (newest first, one per session). */
+  emergencies: EmergencyEvent[];
+  /** "I have seen it": hides the emergency of that session until the user raises a new one. */
+  dismissEmergency: (sessionId: string) => void;
+  /** Obstacle warnings sent to phones while this tab was open (newest first, capped). */
+  obstacleCues: ObstacleCueEvent[];
   /** Latest live transport per session from `stream_status` events ("webrtc" | "hls" ...), null when not live. */
   transports: Record<string, string | null>;
 }
@@ -71,6 +95,8 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   const [newFrames, setNewFrames] = useState(0);
   const [calls, setCalls] = useState<Record<string, CallEvent>>({});
   const [transports, setTransports] = useState<Record<string, string | null>>({});
+  const [emergencies, setEmergencies] = useState<EmergencyEvent[]>([]);
+  const [obstacleCues, setObstacleCues] = useState<ObstacleCueEvent[]>([]);
   const pending = useRef(new Map<string, QueryKey>());
   const flushTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -102,6 +128,13 @@ export function EventsProvider({ children }: { children: ReactNode }) {
           const c = e as unknown as CallEvent;
           setCalls((m) => ({ ...m, [c.session_id]: c }));
         }
+        if ((e.type as string) === "emergency") {
+          const em = e as unknown as EmergencyEvent;
+          setEmergencies((l) => [em, ...l.filter((x) => x.session_id !== em.session_id)]);
+        }
+        if ((e.type as string) === "obstacle_cue") {
+          setObstacleCues((l) => [e as unknown as ObstacleCueEvent, ...l].slice(0, MAX));
+        }
         if (e.type === "stream_status") {
           const ss = e as StreamStatusEvent;
           setTransports((m) => ({ ...m, [ss.session_id]: ss.live ? (ss.transport ?? "hls") : null }));
@@ -128,8 +161,20 @@ export function EventsProvider({ children }: { children: ReactNode }) {
   }, [qc]);
 
   const value = useMemo<EventsValue>(
-    () => ({ state, notices, activity, stages, newFrames, resetNewFrames: () => setNewFrames(0), calls, transports }),
-    [state, notices, activity, stages, newFrames, calls, transports],
+    () => ({
+      state,
+      notices,
+      activity,
+      stages,
+      newFrames,
+      resetNewFrames: () => setNewFrames(0),
+      calls,
+      emergencies,
+      dismissEmergency: (sessionId: string) => setEmergencies((l) => l.filter((x) => x.session_id !== sessionId)),
+      obstacleCues,
+      transports,
+    }),
+    [state, notices, activity, stages, newFrames, calls, emergencies, obstacleCues, transports],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
