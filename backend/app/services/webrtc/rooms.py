@@ -530,6 +530,24 @@ class RtcManager:
             **{k: v for k, v in msg.items() if k != "type"},
         )
 
+    def on_bus_event(self, event: dict[str, Any]) -> None:
+        """Event-bus tap (runs on the event loop): a proactive notice for a session goes to that session's
+        phone over its signalling socket. The frame processor only produces notices for sessions that opted
+        in (proactive_enabled), already throttled and worded in the session language."""
+        if event.get("type") != "proactive_notice":
+            return
+        room = self.rooms.get(str(event.get("session_id") or ""))
+        phone = room.phone if room else None
+        text = event.get("text")
+        if phone is None or not isinstance(text, str) or not text:
+            return
+        msg = {"type": "notice", "kind": event.get("kind"), "text": text, "language": event.get("language")}
+        self._spawn(phone, self._send_quiet(phone, msg))
+
+    async def _send_quiet(self, p: Participant, msg: dict[str, Any]) -> None:
+        with contextlib.suppress(Exception):
+            await p.send(msg)
+
     async def _pump_phone_audio(self, room: Room, p: Participant, track: Any) -> None:
         try:
             while True:

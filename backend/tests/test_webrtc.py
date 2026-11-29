@@ -533,6 +533,60 @@ def test_obstacle_cue_is_opt_in_phone_only_and_reaches_the_phone(live_server: st
     asyncio.run(scenario())
 
 
+def test_proactive_notice_reaches_the_phone_only_when_opted_in(live_server: str):
+    """Notices from the frame pipeline are forwarded to the session's phone socket, never when off."""
+    import cv2
+
+    ids = _setup(live_server)
+    c = httpx.Client(base_url=f"http://{live_server}", headers={"Authorization": f"Bearer {ids['device']}"})
+
+    def upload(scene: str) -> None:
+        _, buf = cv2.imencode(".jpg", scene_image(scene), [cv2.IMWRITE_JPEG_QUALITY, 92])
+        r = c.post(
+            f"/api/v1/sessions/{ids['session']}/frames",
+            files={"file": ("f.jpg", buf.tobytes(), "image/jpeg")},
+        )
+        assert r.status_code == 202, r.text
+
+    def notices(phone: Peer) -> list[dict[str, Any]]:
+        return [m for m in phone.msgs if m["type"] == "notice"]
+
+    # no throttle here, so only the opt-in flag decides (the engine's cooldowns are tested separately)
+    cfg = get_state().processor.proactive.cfg
+    cfg.global_min_interval_s = cfg.cooldown_s = 0.0
+
+    async def scenario() -> None:
+        phone = Peer(live_server, ids["device"], ids["session"])
+        await phone.connect()
+        # OFF by default: a door in view produces no notice on the phone
+        await asyncio.to_thread(upload, "room_204_door")
+        await asyncio.sleep(1.0)
+        assert not notices(phone)
+        # the phone user switches warnings on -> the session's proactive flag -> a notice arrives
+        r = await asyncio.to_thread(
+            c.patch, f"/api/v1/sessions/{ids['session']}", json={"proactive_enabled": True}
+        )
+        assert r.status_code == 200 and r.json()["proactive_enabled"] is True
+        await asyncio.to_thread(upload, "push_door")
+        n = await phone.wait_for(lambda m: m["type"] == "notice", limit_s=10)
+        assert n["kind"] == "door" and n["language"] == "en"
+        assert "may be visible" in n["text"] and "safe" not in n["text"].lower()
+        # switched off again -> silence
+        r = await asyncio.to_thread(
+            c.patch, f"/api/v1/sessions/{ids['session']}", json={"proactive_enabled": False}
+        )
+        assert r.json()["proactive_enabled"] is False
+        await asyncio.to_thread(upload, "salle_b12")  # a new door that WOULD give a notice if it were on
+        frames = f"/api/v1/frames?session_id={ids['session']}"
+        assert await _until(lambda: len(c.get(frames).json()["items"]) == 3, 10), "third frame not kept"
+        await asyncio.sleep(0.5)
+        assert len(notices(phone)) == 1
+        await phone.close()
+
+    asyncio.run(scenario())
+    c.close()
+
+
 def test_phone_location_and_emergency_reach_the_helper_and_are_forgotten(live_server: str):
     ids = _setup(live_server)
 

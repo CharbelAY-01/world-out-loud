@@ -147,11 +147,18 @@ class FakeServer {
     if (p == '/api/v1/sessions/s1' && req.method == 'DELETE') {
       return http.Response(jsonEncode({'frames': 12, 'vectors': 24, 'files': 12, 'queries': 2}), 200);
     }
+    if (p == '/api/v1/sessions/s1' && req.method == 'PATCH') {
+      return http.Response(jsonEncode({'id': 's1', 'status': 'live', ...jsonDecode(req.body) as Map}), 200);
+    }
     if (p == '/api/v1/sessions/s1/end') return http.Response(jsonEncode({'id': 's1', 'status': 'ended'}), 200);
     return http.Response('{}', 404);
   });
 
   Iterable<http.Request> get transcribes => requests.where((r) => r.url.path == '/api/v1/questions/transcribe');
+  Iterable<http.Request> get sessionPatches =>
+      requests.where((r) => r.url.path == '/api/v1/sessions/s1' && r.method == 'PATCH');
+  Iterable<http.Request> get sessionCreates =>
+      requests.where((r) => r.url.path == '/api/v1/sessions' && r.method == 'POST');
   Iterable<http.Request> get questions => requests.where((r) => r.url.path == '/api/v1/questions');
 }
 

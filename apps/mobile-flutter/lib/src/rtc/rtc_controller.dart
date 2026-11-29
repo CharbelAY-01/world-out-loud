@@ -129,6 +129,14 @@ class ObstacleWarning extends RtcEvent {
   final int level; // 1 careful, 2 stop
 }
 
+/// An opt-in proactive notice from the laptop ("A door-like object may be visible..."), already worded in the
+/// session language and throttled by the laptop. Delivered only while obstacle warnings are on.
+class ProactiveNotice extends RtcEvent {
+  ProactiveNotice(this.text, {this.kind});
+  final String text;
+  final String? kind; // door | stairs | text
+}
+
 /// "end call" / "mute" / "unmute" spoken during a call, recognised by the laptop from the call audio.
 class CallVoiceCommand extends RtcEvent {
   CallVoiceCommand(this.command);
@@ -437,6 +445,11 @@ class RtcController extends ChangeNotifier {
               level: d['level'] is num ? (d['level'] as num).toInt() : 1,
             ),
           );
+        }
+      case 'notice':
+        final text = d['text'];
+        if (_obstacleCues && text is String && text.trim().isNotEmpty) {
+          _emit(ProactiveNotice(text.trim(), kind: d['kind'] is String ? d['kind'] as String : null));
         }
       case 'call_command':
         final cmd = d['command'];

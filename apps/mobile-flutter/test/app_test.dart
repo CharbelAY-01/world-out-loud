@@ -722,6 +722,53 @@ void main() {
     expect(h.speaker.spoken.where((s) => s.startsWith('Careful')), hasLength(1), reason: 'switched off');
   });
 
+  testWidgets('proactive notice: on with warnings, spoken once per 20 s; warnings off -> session updated, silent', (
+    tester,
+  ) async {
+    final h = await boot(tester, store: {...paired, 'obstacleCues': '1'});
+    await startLive(tester, h);
+    expect(jsonDecode(h.server.sessionCreates.single.body)['proactive_enabled'], isTrue);
+    const door = "A door-like object may be visible ahead in the view. I can't tell if it is open or closed.";
+    await act(tester, () async {
+      await h.channel.receive({'type': 'notice', 'kind': 'door', 'text': door, 'language': 'en'});
+      await until(() => h.speaker.spoken.contains(door), what: 'notice spoken');
+    });
+    expect(h.haptics, contains(Haptic.warning));
+    await act(tester, () => h.channel.receive({'type': 'notice', 'kind': 'door', 'text': door}));
+    expect(h.speaker.spoken.where((s) => s == door), hasLength(1), reason: 'same sentence within 20 s');
+
+    await speak(tester, h, 'Obstacle warnings off');
+    await act(tester, () => until(() => h.server.sessionPatches.isNotEmpty, what: 'session updated'));
+    expect(jsonDecode(h.server.sessionPatches.last.body), {'proactive_enabled': false});
+    const text = 'New readable text appeared: “EXIT”.';
+    await act(tester, () => h.channel.receive({'type': 'notice', 'kind': 'text', 'text': text}));
+    expect(h.speaker.spoken, isNot(contains(text)), reason: 'warnings off');
+
+    await act(tester, () => h.state.setObstacleCues(true)); // e.g. the Settings switch
+    await act(tester, () => until(() => h.server.sessionPatches.length == 2, what: 'session updated again'));
+    expect(jsonDecode(h.server.sessionPatches.last.body), {'proactive_enabled': true});
+  });
+
+  testWidgets('proactive notice: never while a call rings or is active; off by default', (tester) async {
+    final h = await boot(tester, store: {...paired, 'obstacleCues': '1'});
+    await startLive(tester, h);
+    const text = 'New readable text appeared: “EXIT”.';
+    await tester.runAsync(() => h.channel.receive(callState('ringing', 'operator')));
+    await tester.pumpAndSettle();
+    await act(tester, () => h.channel.receive({'type': 'notice', 'kind': 'text', 'text': text}));
+    expect(h.speaker.spoken, isNot(contains(text)), reason: 'ringing');
+    await tester.runAsync(() => h.channel.receive(callState('active', 'operator')));
+    await tester.pumpAndSettle();
+    await act(tester, () => h.channel.receive({'type': 'notice', 'kind': 'text', 'text': text}));
+    expect(h.speaker.spoken, isNot(contains(text)), reason: 'in a call');
+
+    final off = await boot(tester, store: paired);
+    await startLive(tester, off);
+    expect(jsonDecode(off.server.sessionCreates.single.body)['proactive_enabled'], isFalse);
+    await act(tester, () => off.channel.receive({'type': 'notice', 'kind': 'text', 'text': text}));
+    expect(off.speaker.spoken, isNot(contains(text)), reason: 'warnings off by default');
+  });
+
   testWidgets('microphone permission denied: told plainly; the big button retries', (tester) async {
     final h = await boot(tester, store: paired);
     h.mic.permission = false;

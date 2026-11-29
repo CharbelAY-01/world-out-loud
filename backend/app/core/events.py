@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -33,6 +34,8 @@ class EventBus:
         self.subscribers: set[Subscriber] = set()
         self.loop: asyncio.AbstractEventLoop | None = None
         self.published = 0
+        # in-process listeners called on the event loop for every event (e.g. notices -> the phone's socket)
+        self.taps: list[Callable[[dict[str, Any]], None]] = []
 
     def bind(self, loop: asyncio.AbstractEventLoop) -> None:
         self.loop = loop
@@ -44,6 +47,9 @@ class EventBus:
     def unsubscribe(self, sub: Subscriber) -> None:
         self.subscribers.discard(sub)
 
+    def tap(self, fn: Callable[[dict[str, Any]], None]) -> None:
+        self.taps.append(fn)
+
     def _deliver(self, event: dict[str, Any]) -> None:
         self.published += 1
         for sub in list(self.subscribers):
@@ -54,6 +60,11 @@ class EventBus:
                     sub.queue.get_nowait()
                 sub.dropped += 1
             sub.queue.put_nowait(event)
+        for fn in self.taps:
+            try:
+                fn(event)
+            except Exception:  # a failing listener never breaks delivery to the others
+                logger.exception("event tap failed for %s", event.get("type"))
 
     def publish(self, type_: str, **data: Any) -> None:
         """Safe to call from any thread."""

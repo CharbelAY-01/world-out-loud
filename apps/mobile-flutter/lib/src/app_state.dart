@@ -58,6 +58,7 @@ class AppState extends ChangeNotifier {
     this.echoTail = const Duration(milliseconds: 600),
     this.thinkingCueAfter = const Duration(seconds: 4),
     this.obstacleRepeatGap = const Duration(milliseconds: 2500),
+    this.noticeRepeatGap = const Duration(seconds: 20),
     this.guideInterval = const Duration(seconds: 4),
     this.guideDuration = const Duration(seconds: 60),
     this.callPromptEvery = const Duration(seconds: 6),
@@ -87,6 +88,9 @@ class AppState extends ChangeNotifier {
   final Future<void> Function(Haptic kind)? haptic;
   final VadConfig vadConfig;
   final Duration echoTail, thinkingCueAfter, obstacleRepeatGap, guideInterval, guideDuration;
+
+  /// The same proactive notice ("New readable text appeared...") is not spoken again within this gap.
+  final Duration noticeRepeatGap;
 
   /// While the phone rings, an unclear reply re-prompts "say accept or decline" at most this often.
   final Duration callPromptEvery;
@@ -649,6 +653,7 @@ class AppState extends ChangeNotifier {
     await store.write('langChosen', '1');
     rtc?.obstacleLang = lang.code; // answers, voice and obstacle warnings follow the user's language
     if (obstacleCues) rtc?.setObstacleCues(true);
+    _updateSession(language: l.code); // the laptop words its notices in the session language
     notifyListeners();
     if (!fromVoice) _tappedDuringSetup();
   }
@@ -719,7 +724,7 @@ class AppState extends ChangeNotifier {
     var retry = false;
     try {
       final a = api;
-      final sid = sessionId ?? (await a.createSession(lang.code)).id;
+      final sid = sessionId ?? (await a.createSession(lang.code, proactive: obstacleCues)).id;
       sessionId = sid;
       lastSessionId = sid;
       await store.write('lastSessionId', sid);
@@ -875,6 +880,8 @@ class AppState extends ChangeNotifier {
         announce(t('call.micDenied'), critical: true);
       case ObstacleWarning(:final position, :final text, :final level):
         unawaited(_obstacle(position, serverText: text, level: level));
+      case ProactiveNotice(:final text):
+        unawaited(_notice(text));
       case CallVoiceCommand(:final command):
         announce(
           t(switch (command) {
@@ -965,11 +972,40 @@ class AppState extends ChangeNotifier {
     await _say(text);
   }
 
+  /// "A door-like object may be visible ahead." - an opt-in notice the laptop words in the session language. Same
+  /// path as obstacle warnings (vibration, interrupts the app's own speech, never the helper), but never during a
+  /// ringing or active call, and the same sentence is not repeated within [noticeRepeatGap].
+  Future<void> _notice(String text) async {
+    if (!obstacleCues) return;
+    final r = rtc;
+    if (r != null && r.call.phase != CallPhase.idle) return;
+    final now = _clock();
+    _noticeSpoken.removeWhere((_, at) => now.difference(at) >= noticeRepeatGap);
+    if (_noticeSpoken.containsKey(text)) return;
+    _noticeSpoken[text] = now;
+    await haptic?.call(Haptic.warning);
+    _remember(text);
+    _announce.add(Announcement(text, critical: true));
+    notifyListeners();
+    await speaker.stop();
+    await _say(text);
+  }
+
+  final Map<String, DateTime> _noticeSpoken = {};
+
   Future<void> setObstacleCues(bool on) async {
     obstacleCues = on;
     await store.write('obstacleCues', on ? '1' : '0');
     rtc?.setObstacleCues(on);
+    _updateSession(proactive: on); // warnings also switch the laptop's proactive notices for this session
     notifyListeners();
+  }
+
+  /// Best effort: offline, the next session is created with the current settings anyway.
+  void _updateSession({bool? proactive, String? language}) {
+    final sid = sessionId;
+    if (sid == null || !paired) return;
+    unawaited(api.updateSession(sid, proactive: proactive, language: language).catchError((Object _) {}));
   }
 
   // ------------------------------------------------------------------------ hands-free listening

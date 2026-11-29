@@ -243,6 +243,10 @@ class Api {
     }),
   );
 
+  /// Session settings changed during assistance: the opt-in proactive notices and/or the answer language.
+  Future<void> updateSession(String id, {bool? proactive, String? language}) =>
+      _json('PATCH', '/api/v1/sessions/$id', {'proactive_enabled': ?proactive, 'language': ?language});
+
   Future<void> endSession(String id) => _json('POST', '/api/v1/sessions/$id/end');
 
   Future<Deletion> eraseSession(String id) async => Deletion.fromJson(await _json('DELETE', '/api/v1/sessions/$id'));

@@ -141,6 +141,7 @@ def build_state(s: Settings) -> AppState:
         cue_cooldown_s=s.obstacle_cooldown_s,
         call_asr=lambda wav, lang: services.asr.get().transcribe(wav, lang).text,
     )
+    bus.tap(rtc.on_bus_event)  # proactive notices reach the phone over its signalling socket
     answers = AnswerService(s, services, media.resolve)
     answers.cpu_hold = (processor.hold, processor.release)
     return AppState(
