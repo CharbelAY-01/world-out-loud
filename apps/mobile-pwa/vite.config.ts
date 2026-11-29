@@ -44,6 +44,8 @@ export default defineConfig({
   server: {
     port: 5173,
     host: true,
+    // Playwright writes traces under e2e/.results while the tests run; watching them can crash the dev server (EBUSY)
+    watch: { ignored: ["**/e2e/.results/**", "**/e2e-integrated/results/**", "**/test-results/**"] },
     proxy: {
       "/api": { target: backend, changeOrigin: true, ws: true },
       "/health": { target: backend, changeOrigin: true },
