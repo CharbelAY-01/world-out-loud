@@ -318,8 +318,14 @@ class ParsedQuery:
         False  # "is it safe ...?" - the answer says it can only describe what the camera shows
     )
     crossing: bool = False  # street/road crossing: traffic and lights are never judged
+    # "can I park here?": the user is blind and on foot - read the signs, never give driving/parking verdicts
+    driving: bool = False
 
 
+_DRIVING = re.compile(
+    r"\b((can|could|may|should|shall|do|must) (i|we) (park|drive|leave the car)|park (here|there|the car)|"
+    r"drive (here|there)|parking|car park|garer|stationner|stationnement|conduire)\b"
+)  # not "gare" (station) nor "park" alone (a public park)
 _ASKS_SAFETY = re.compile(
     r"\b(safe|safely|unsafe|danger|dangerous|dangereu\w*|securi\w*|sans danger|c est sur|est ce sur)\b"
 )
@@ -374,6 +380,13 @@ def parse_query(text: str, language: str) -> ParsedQuery:
     elif re.search(r"\b(a minute ago|une minute|il y a une minute)\b", norm):
         seconds_ago = 60.0
 
+    # a parking/driving question becomes "what do the signs here say?" (answered for someone walking)
+    driving = intent in ("general", "describe", "find_object", "read_text", "attribute") and bool(
+        _DRIVING.search(norm)
+    )
+    if driving:
+        intent = "read_text"
+
     temporal: Temporal
     if intent == "navigate":
         temporal = "now"  # walking questions are always about the live view, never about memory
@@ -389,9 +402,10 @@ def parse_query(text: str, language: str) -> ParsedQuery:
         intent=intent,
         temporal=temporal,
         objects=objects,
-        keywords=[k for k in tokens(text) if k not in _INTENT_WORDS],
+        keywords=[] if driving else [k for k in tokens(text) if k not in _INTENT_WORDS],
         seconds_ago=seconds_ago,
         just_passed=just_passed,
         asks_safety=bool(_ASKS_SAFETY.search(norm)),
         crossing=intent == "navigate" and bool(_CROSSING.search(norm)),
+        driving=driving,
     )
