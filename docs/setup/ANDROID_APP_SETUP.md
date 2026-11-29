@@ -33,7 +33,7 @@ REST `/api/v1`, WebRTC signaling over WSS `/api/v1/rtc/signal`, the phone always
    getting closer to something), the phone vibrates three times and says *"Careful, something may be close ahead"*
    (or *on your left / right*). It is an extra attention signal, **not** collision avoidance: it misses glass,
    plain walls, low objects, poor light and anything outside the camera view, it can warn when nothing is there,
-   and it never says the way is clear. See [OBSTACLE_CUE.md](../architecture/OBSTACLE_CUE.md).
+   and it never says the way is clear. See the obstacle cue in [PROJECT_REPORT.md](../PROJECT_REPORT.md).
 
 9. **Walking questions** — *"Can I pass?"*, *"What can I do?"*, *"Which way?"*, *"Is it safe…?"* (FR:
    *"Est-ce que je peux passer ?"*, *"Par où ?"*) — are answered from the live camera in walking terms:
@@ -113,7 +113,7 @@ permission off again afterwards.
 7. With obstacle warnings on, hold the phone upright at chest height and walk slowly toward a wall or a door:
    expect vibration + *"Careful, something may be close ahead."* Stop and turn away: no repeated warnings.
 8. Settings (gear) → **Erase my session**.
-Record results in [WEBRTC_MANUAL_DEVICE_MATRIX.md](../qa/WEBRTC_MANUAL_DEVICE_MATRIX.md) (app rows N1–N14).
+Record results in the real-phone table of [PROJECT_REPORT.md](../PROJECT_REPORT.md).
 
 ## When the phone cannot reach the laptop over Wi-Fi
 Earlier tests showed some networks block phone→laptop traffic (client isolation, "secure Wi-Fi"/VPN on the phone).

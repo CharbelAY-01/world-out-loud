@@ -1,5 +1,5 @@
 /// English / French strings. Wording follows the web app (`apps/mobile-pwa/src/i18n/strings.ts`) so the spoken
-/// phrases documented in docs/ux/BLIND_USER_JOURNEY.md stay true for the native app.
+/// phrases documented in docs/PROJECT_REPORT.md (phone app) stay true for the native app.
 library;
 
 enum Lang { en, fr }

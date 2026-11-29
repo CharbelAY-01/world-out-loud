@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'motion.dart';
 
-/// Calm, Apple-like palette from docs/ux/APPLE_REDESIGN.md (contrast measured there). Neutral greys, one blue
+/// Calm, Apple-like palette (contrast checked in the accessibility tests). Neutral greys, one blue
 /// accent; colour only means state. The OS high-contrast setting switches to black / white / yellow with thick
 /// outlines and no tints.
 @immutable

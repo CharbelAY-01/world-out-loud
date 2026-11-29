@@ -3,7 +3,7 @@
 The "phone" peer sends synthetic camera frames (rendered sign scenes) and a 440 Hz tone; the "operator"
 peer receives the relayed video and sends an 880 Hz tone. Verifies ingestion into the memory pipeline,
 live relay to the dashboard, and that human-call audio flows ONLY while a call is accepted/active.
-This is still not a physical-phone test (see docs/qa/WEBRTC_MANUAL_DEVICE_MATRIX.md).
+This is still not a physical-phone test (real-phone results: docs/PROJECT_REPORT.md).
 """
 
 from __future__ import annotations

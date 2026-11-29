@@ -1,6 +1,6 @@
 import 'package:flutter/cupertino.dart';
 
-/// One motion language for the whole app (docs/ux/APPLE_REDESIGN.md): a single ease-out curve, 200 ms for
+/// One motion language for the whole app (docs/PROJECT_REPORT.md): a single ease-out curve, 200 ms for
 /// colour / opacity / press feedback, 500 ms for entrances. Only transform and opacity animate, and everything
 /// is skipped when the OS asks for reduced motion.
 abstract final class Motion {

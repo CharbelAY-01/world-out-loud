@@ -1,6 +1,6 @@
 """WebRTC rooms: one room per session, one phone participant and up to N dashboard operators.
 
-Topology (all media through the Python server, see docs/architecture/DECISIONS.md D-1):
+Topology (all media through the Python server, see docs/PROJECT_REPORT.md):
 
     phone  --(video, call audio)-->  server  --(video relay, call audio)-->  dashboard
     phone  <--(operator voice)------  server  <--(operator mic)-------------  dashboard

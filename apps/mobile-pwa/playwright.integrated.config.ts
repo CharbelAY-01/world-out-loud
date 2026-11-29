@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
  * microphone plays a synthetic spoken question (.wav). This proves STREAM -> REMEMBER -> ASK -> ANSWER
  * through the actual app, but it is still NOT a real-phone test.
  *
- * Prepare (repo root): see docs/qa/TEST_PLAN.md "Integrated E2E" (y4m + wav fixtures in .dev-e2e/).
+ * Prepare (repo root): see docs/PROJECT_REPORT.md "Test results" (y4m + wav fixtures in .dev-e2e/).
  * Backend: cd backend && WOL_DATA_DIR=../.dev-e2e/data WOL_ADMIN_PASSWORD=devpass HF_HUB_OFFLINE=1 \
  *          .venv/Scripts/python.exe -m uvicorn app.main:app --port 8013
  */
