@@ -29,8 +29,20 @@ class Detector(Protocol):
     def detect(self, bgr: np.ndarray) -> list[DetectionResult]: ...
 
 
-# COCO names that are reworded for spoken output
-_RENAME = {"dining table": "table", "tv": "screen", "cell phone": "phone", "potted plant": "plant"}
+# Detector class names (COCO and the VOC-style spellings used by RT-DETR) reworded for spoken output
+# and for matching the vocabulary of the query parser.
+_RENAME = {
+    "dining table": "table",
+    "diningtable": "table",
+    "tv": "screen",
+    "tvmonitor": "screen",
+    "cell phone": "phone",
+    "potted plant": "plant",
+    "pottedplant": "plant",
+    "sofa": "couch",
+    "motorbike": "motorcycle",
+    "aeroplane": "airplane",
+}
 
 
 def _to_pil(bgr: np.ndarray, max_side: int = 800) -> Any:
