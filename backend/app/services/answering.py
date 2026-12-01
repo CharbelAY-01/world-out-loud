@@ -38,7 +38,7 @@ from app.services.navigation import (
 from app.services.ocr.engine import reading_order
 from app.services.registry import ModelUnavailable
 from app.services.retrieval.hybrid import Candidate, RetrievalResult, retrieve
-from app.services.retrieval.query_parser import ParsedQuery, parse_query
+from app.services.retrieval.query_parser import ParsedQuery, named_content, parse_query
 from app.services.safety.policy import contains_unsafe_claim, is_abstention, verify_vlm_answer
 from app.services.tts.phrases import ago, article, count_phrase, join_items, label, plural, spoken, t
 
@@ -126,6 +126,11 @@ def compose_evidence_answer(
     if pq.intent == "emotion":
         return ComposedAnswer(
             t(lang, "emotion"), "refusal", "policy", pq.intent, True, 1.0, ["emotion_request"]
+        )
+    if pq.intent == "navigate" and pq.crossing:
+        # "is it safe to cross?" with no live view: the judgement is refused, never just "no camera"
+        return ComposedAnswer(
+            t(lang, "safety"), "refusal", "policy", pq.intent, True, 1.0, ["safety_request"]
         )
     if pq.intent == "navigate":  # answered from the live view by AnswerService; without one, say so
         return ComposedAnswer(
@@ -241,6 +246,58 @@ def compose_evidence_answer(
                 confidence=0.6,
                 abstained=False,
                 evidence=pool,
+                **base,
+            )
+        named = named_content(pq)
+        if pq.intent == "find_object" and named:
+            # "did you see the EXIT door?" / "the room 204 door": only a view whose text matches counts
+            matching = [
+                c
+                for c in rr.candidates
+                if c.breakdown.get("lexical", 0.0) >= 0.5 and _frame_text(c.frame, MIN_OCR)[0]
+            ]
+            if not matching:
+                return ComposedAnswer(
+                    t(
+                        lang,
+                        "named_obj_not_found",
+                        article_l=article(lang, target),
+                        label=label(lang, target),
+                        words=" ".join(named[:4]),
+                        scope=scope,
+                    ),
+                    abstained=True,
+                    confidence=0.0,
+                    reasons=["named_content_not_in_ocr"],
+                    evidence=rr.candidates[:1],
+                    **base,
+                )
+            with_obj = [
+                c for c in matching if any(d.label == target and d.score >= thr for d in c.frame.detections)
+            ]
+            best = (with_obj or matching)[0]
+            text, conf = _frame_text(best.frame, MIN_OCR)
+            in_view = best.age_s <= current_view_max_age_s
+            if with_obj:
+                key = "obj_with_text_now" if in_view else "obj_with_text_past"
+                msg = t(
+                    lang,
+                    key,
+                    article=article(lang, target, capital=True),
+                    article_l=article(lang, target),
+                    label=label(lang, target),
+                    text=text,
+                    ago=ago(lang, best.age_s),
+                )
+            else:  # the text was read, but not on a detected door (e.g. an EXIT sign): say what was really seen
+                msg = t(lang, "text_seen", text=text, ago=ago(lang, best.age_s))
+            return ComposedAnswer(
+                msg + _quality_note(lang, best.frame),
+                confidence=round(conf * (1.0 if with_obj else 0.8), 3),
+                abstained=conf < CONFIDENT_OCR,
+                evidence=[best],
+                used_text={best.frame.id: text},
+                reasons=["matched_named_text"] if with_obj else ["object_not_detected", "matched_sign_text"],
                 **base,
             )
         if not hits and pq.intent == "find_object":
@@ -635,6 +692,16 @@ class AnswerService:
                 age = cand.age_s
                 reasons.append("stored_current_view")
         if img is None:
+            if pq.crossing:  # "is it safe to cross?" with nothing to look at: refuse the judgement
+                return ComposedAnswer(
+                    t(lang, "safety"),
+                    "refusal",
+                    "policy",
+                    pq.intent,
+                    True,
+                    1.0,
+                    ["safety_request", "no_live_view"],
+                )
             return ComposedAnswer(
                 t(lang, "nav_no_view"), "guidance", "nav-v1", pq.intent, True, 0.0, ["no_live_view"]
             )

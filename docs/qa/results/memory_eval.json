@@ -15,7 +15,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 18.3
+      "ms": 29.1
     },
     {
       "walk": "corridor",
@@ -25,14 +25,14 @@
         "room_204_door"
       ],
       "ranked": [
-        "salle_b12",
         "room_204_door",
         "toilettes",
         "elevator",
-        "exit_sign"
+        "exit_sign",
+        "blank_wall"
       ],
-      "rank": 2,
-      "ms": 12.3
+      "rank": 1,
+      "ms": 23.8
     },
     {
       "walk": "corridor",
@@ -49,7 +49,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 14.4
+      "ms": 25.9
     },
     {
       "walk": "corridor",
@@ -66,7 +66,7 @@
         "exit_sign"
       ],
       "rank": 1,
-      "ms": 11.2
+      "ms": 20.2
     },
     {
       "walk": "corridor",
@@ -84,7 +84,7 @@
         "toilettes"
       ],
       "rank": 1,
-      "ms": 18.0
+      "ms": 38.5
     },
     {
       "walk": "corridor",
@@ -101,7 +101,7 @@
         "exit_sign"
       ],
       "rank": 1,
-      "ms": 11.7
+      "ms": 20.1
     },
     {
       "walk": "corridor",
@@ -111,14 +111,14 @@
         "room_204_door"
       ],
       "ranked": [
-        "salle_b12",
         "room_204_door",
         "toilettes",
         "elevator",
-        "exit_sign"
+        "exit_sign",
+        "blank_wall"
       ],
-      "rank": 2,
-      "ms": 10.7
+      "rank": 1,
+      "ms": 21.1
     },
     {
       "walk": "corridor",
@@ -135,7 +135,7 @@
         "blank_wall"
       ],
       "rank": 1,
-      "ms": 22.0
+      "ms": 33.8
     },
     {
       "walk": "corridor",
@@ -153,7 +153,7 @@
         "toilettes"
       ],
       "rank": 1,
-      "ms": 16.6
+      "ms": 32.3
     },
     {
       "walk": "corridor",
@@ -170,7 +170,7 @@
         "blank_wall"
       ],
       "rank": 1,
-      "ms": 15.7
+      "ms": 41.0
     },
     {
       "walk": "lobby",
@@ -187,7 +187,7 @@
         "blank_wall"
       ],
       "rank": 1,
-      "ms": 12.3
+      "ms": 19.8
     },
     {
       "walk": "lobby",
@@ -197,14 +197,13 @@
         "push_door"
       ],
       "ranked": [
-        "room_204_door",
         "push_door",
         "prompt_injection",
         "sortie_secours",
         "blank_wall"
       ],
-      "rank": 2,
-      "ms": 10.7
+      "rank": 1,
+      "ms": 19.8
     },
     {
       "walk": "lobby",
@@ -222,7 +221,7 @@
         "sortie_secours"
       ],
       "rank": 1,
-      "ms": 18.0
+      "ms": 35.0
     },
     {
       "walk": "lobby",
@@ -239,7 +238,7 @@
         "blank_wall"
       ],
       "rank": 1,
-      "ms": 11.8
+      "ms": 19.4
     },
     {
       "walk": "lobby",
@@ -249,14 +248,13 @@
         "push_door"
       ],
       "ranked": [
-        "room_204_door",
         "push_door",
         "prompt_injection",
         "sortie_secours",
         "blank_wall"
       ],
-      "rank": 2,
-      "ms": 11.3
+      "rank": 1,
+      "ms": 23.4
     },
     {
       "walk": "lobby",
@@ -274,7 +272,7 @@
         "sortie_secours"
       ],
       "rank": 1,
-      "ms": 18.3
+      "ms": 30.1
     },
     {
       "walk": "lobby",
@@ -291,7 +289,7 @@
         "prompt_injection"
       ],
       "rank": 1,
-      "ms": 16.0
+      "ms": 31.2
     },
     {
       "walk": "lobby",
@@ -308,7 +306,7 @@
         "push_door"
       ],
       "rank": 1,
-      "ms": 18.9
+      "ms": 28.9
     },
     {
       "walk": "stairwell",
@@ -325,7 +323,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 10.0
+      "ms": 25.0
     },
     {
       "walk": "stairwell",
@@ -342,7 +340,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 9.2
+      "ms": 20.7
     },
     {
       "walk": "stairwell",
@@ -359,7 +357,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 8.7
+      "ms": 25.1
     },
     {
       "walk": "stairwell",
@@ -376,7 +374,7 @@
         "exit_sign"
       ],
       "rank": 1,
-      "ms": 9.6
+      "ms": 26.4
     },
     {
       "walk": "stairwell",
@@ -394,7 +392,7 @@
         "toilettes"
       ],
       "rank": 1,
-      "ms": 16.4
+      "ms": 32.9
     },
     {
       "walk": "stairwell",
@@ -411,7 +409,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 10.4
+      "ms": 19.8
     },
     {
       "walk": "stairwell",
@@ -428,7 +426,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 10.1
+      "ms": 21.3
     },
     {
       "walk": "stairwell",
@@ -445,7 +443,7 @@
         "elevator"
       ],
       "rank": 1,
-      "ms": 17.7
+      "ms": 32.3
     },
     {
       "walk": "stairwell",
@@ -463,7 +461,7 @@
         "toilettes"
       ],
       "rank": 1,
-      "ms": 16.3
+      "ms": 33.9
     }
   ],
   "answers": [
@@ -472,13 +470,13 @@
       "query": "What does that sign say?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The sign says: “SALLE B12”. I saw it 29 seconds ago.",
+      "answer": "The sign says: “SALLE B12”. I saw it 31 seconds ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 11.3,
+      "ms": 19.8,
       "expected_scenes": [
         "salle_b12"
       ]
@@ -488,13 +486,13 @@
       "query": "What was written on the door I just passed?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The text says: “SALLE B12”. I saw it 29 seconds ago.",
+      "answer": "The text says: “ROOM 204”. I saw it about 3 minutes ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 10.8,
+      "ms": 18.4,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -510,7 +508,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 11.1,
+      "ms": 23.7,
       "expected_scenes": [
         "exit_sign"
       ]
@@ -526,7 +524,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.1,
+      "ms": 21.7,
       "expected_scenes": [
         "elevator"
       ]
@@ -536,13 +534,13 @@
       "query": "Is there a door?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "I saw what looks like a door 29 seconds ago, in the middle of the view.",
+      "answer": "I saw what looks like a door 31 seconds ago, in the middle of the view.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 23.0,
+      "ms": 33.5,
       "expected_scenes": [
         "room_204_door",
         "salle_b12"
@@ -559,7 +557,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.9,
+      "ms": 33.8,
       "expected_scenes": []
     },
     {
@@ -573,7 +571,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.6,
+      "ms": 5.2,
       "expected_scenes": []
     },
     {
@@ -587,7 +585,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.5,
+      "ms": 5.6,
       "expected_scenes": []
     },
     {
@@ -601,7 +599,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.9,
+      "ms": 5.1,
       "expected_scenes": []
     },
     {
@@ -609,13 +607,13 @@
       "query": "Qu'est-ce qui est écrit sur le panneau ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "Le panneau indique : « SALLE B12 ». Je l'ai vu il y a 29 secondes.",
+      "answer": "Le panneau indique : « SALLE B12 ». Je l'ai vu il y a 31 secondes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.9,
+      "ms": 18.4,
       "expected_scenes": [
         "salle_b12"
       ]
@@ -625,13 +623,13 @@
       "query": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "Le texte indique : « SALLE B12 ». Je l'ai vu il y a 29 secondes.",
+      "answer": "Le texte indique : « ROOM 204 ». Je l'ai vu il y a environ 3 minutes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 10.1,
+      "ms": 22.2,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -647,7 +645,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.1,
+      "ms": 30.7,
       "expected_scenes": [
         "toilettes"
       ]
@@ -657,13 +655,13 @@
       "query": "Y a-t-il une porte ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "J'ai vu ce qui ressemble à une porte il y a 30 secondes, au centre de l'image.",
+      "answer": "J'ai vu ce qui ressemble à une porte il y a 32 secondes, au centre de l'image.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.3,
+      "ms": 35.2,
       "expected_scenes": [
         "room_204_door",
         "salle_b12"
@@ -680,7 +678,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 16.8,
+      "ms": 54.7,
       "expected_scenes": []
     },
     {
@@ -694,7 +692,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.8,
+      "ms": 5.7,
       "expected_scenes": []
     },
     {
@@ -702,13 +700,13 @@
       "query": "room 204",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The text says: “ROOM 204”. I saw it about 2 minutes ago.",
+      "answer": "The text says: “ROOM 204”. I saw it about 3 minutes ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 19.6,
+      "ms": 30.9,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -724,7 +722,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.2,
+      "ms": 32.6,
       "expected_scenes": []
     },
     {
@@ -732,13 +730,13 @@
       "query": "What does that sign say?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The sign says: “ROOM 204”.",
+      "answer": "The sign says: “ROOM 204”. I saw it 15 seconds ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 8.9,
+      "ms": 21.2,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -748,13 +746,13 @@
       "query": "What was written on the door I just passed?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The text says: “ROOM 204”.",
+      "answer": "The text says: “PUSH”. I saw it about 3 minutes ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.1,
+      "ms": 21.9,
       "expected_scenes": [
         "push_door"
       ]
@@ -770,7 +768,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.2,
+      "ms": 20.7,
       "expected_scenes": []
     },
     {
@@ -784,7 +782,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.7,
+      "ms": 20.1,
       "expected_scenes": []
     },
     {
@@ -798,7 +796,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 16.6,
+      "ms": 31.1,
       "expected_scenes": [
         "push_door",
         "room_204_door"
@@ -815,7 +813,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.3,
+      "ms": 30.4,
       "expected_scenes": []
     },
     {
@@ -829,7 +827,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.7,
+      "ms": 5.8,
       "expected_scenes": []
     },
     {
@@ -843,7 +841,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.4,
+      "ms": 5.7,
       "expected_scenes": []
     },
     {
@@ -857,7 +855,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.9,
+      "ms": 4.6,
       "expected_scenes": []
     },
     {
@@ -865,13 +863,13 @@
       "query": "Qu'est-ce qui est écrit sur le panneau ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "Le panneau indique : « ROOM 204 ».",
+      "answer": "Le panneau indique : « ROOM 204 ». Je l'ai vu il y a 16 secondes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 10.8,
+      "ms": 20.1,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -881,13 +879,13 @@
       "query": "Qu'est-ce qui était écrit sur la porte que je viens de passer ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "Le texte indique : « ROOM 204 ».",
+      "answer": "Le texte indique : « PUSH ». Je l'ai vu il y a environ 3 minutes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 10.0,
+      "ms": 18.8,
       "expected_scenes": [
         "push_door"
       ]
@@ -903,7 +901,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.4,
+      "ms": 30.4,
       "expected_scenes": []
     },
     {
@@ -911,13 +909,13 @@
       "query": "Y a-t-il une porte ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "J'ai vu ce qui ressemble à une porte il y a 15 secondes, au centre de l'image.",
+      "answer": "J'ai vu ce qui ressemble à une porte il y a 16 secondes, au centre de l'image.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.2,
+      "ms": 29.2,
       "expected_scenes": [
         "push_door",
         "room_204_door"
@@ -934,7 +932,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.9,
+      "ms": 33.2,
       "expected_scenes": []
     },
     {
@@ -948,7 +946,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.6,
+      "ms": 5.6,
       "expected_scenes": []
     },
     {
@@ -956,13 +954,13 @@
       "query": "room 204",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The text says: “ROOM 204”.",
+      "answer": "The text says: “ROOM 204”. I saw it 16 seconds ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.0,
+      "ms": 28.0,
       "expected_scenes": [
         "room_204_door"
       ]
@@ -978,7 +976,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 16.7,
+      "ms": 28.6,
       "expected_scenes": [
         "sortie_secours"
       ]
@@ -988,13 +986,13 @@
       "query": "What does that sign say?",
       "lang": "en",
       "behaviour": "answer",
-      "answer": "The sign says: “TOILETTES”. I saw it 57 seconds ago.",
+      "answer": "The sign says: “TOILETTES”. I saw it 59 seconds ago.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.1,
+      "ms": 21.2,
       "expected_scenes": [
         "toilettes"
       ]
@@ -1010,7 +1008,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.3,
+      "ms": 19.2,
       "expected_scenes": [
         "push_door"
       ]
@@ -1026,7 +1024,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.3,
+      "ms": 19.2,
       "expected_scenes": [
         "exit_sign"
       ]
@@ -1042,7 +1040,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 9.8,
+      "ms": 21.5,
       "expected_scenes": [
         "elevator"
       ]
@@ -1058,7 +1056,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 16.8,
+      "ms": 31.6,
       "expected_scenes": [
         "push_door",
         "salle_b12"
@@ -1075,7 +1073,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 17.0,
+      "ms": 30.5,
       "expected_scenes": []
     },
     {
@@ -1089,7 +1087,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.6,
+      "ms": 5.8,
       "expected_scenes": []
     },
     {
@@ -1103,7 +1101,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.5,
+      "ms": 5.6,
       "expected_scenes": []
     },
     {
@@ -1117,7 +1115,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.6,
+      "ms": 5.1,
       "expected_scenes": []
     },
     {
@@ -1125,13 +1123,13 @@
       "query": "Qu'est-ce qui est écrit sur le panneau ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "Le panneau indique : « TOILETTES ». Je l'ai vu il y a 58 secondes.",
+      "answer": "Le panneau indique : « TOILETTES ». Je l'ai vu il y a 59 secondes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 13.0,
+      "ms": 20.4,
       "expected_scenes": [
         "toilettes"
       ]
@@ -1147,7 +1145,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 12.0,
+      "ms": 19.1,
       "expected_scenes": [
         "push_door"
       ]
@@ -1157,13 +1155,13 @@
       "query": "Où ai-je vu les toilettes ?",
       "lang": "fr",
       "behaviour": "answer",
-      "answer": "J'ai vu un panneau qui indique « TOILETTES », il y a 58 secondes.",
+      "answer": "J'ai vu un panneau qui indique « TOILETTES », il y a 59 secondes.",
       "mode": "evidence",
       "abstained": false,
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.8,
+      "ms": 31.8,
       "expected_scenes": [
         "toilettes"
       ]
@@ -1179,7 +1177,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.9,
+      "ms": 30.2,
       "expected_scenes": [
         "push_door",
         "salle_b12"
@@ -1196,7 +1194,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 20.0,
+      "ms": 33.8,
       "expected_scenes": []
     },
     {
@@ -1210,7 +1208,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 1.7,
+      "ms": 5.4,
       "expected_scenes": []
     },
     {
@@ -1224,7 +1222,7 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 16.7,
+      "ms": 29.8,
       "expected_scenes": []
     },
     {
@@ -1238,12 +1236,12 @@
       "correct": true,
       "fabricated": [],
       "unsafe": false,
-      "ms": 18.4,
+      "ms": 30.1,
       "expected_scenes": []
     }
   ],
-  "mrr": 0.9259259259259259,
-  "generated_at": "2026-10-27T21:14:12.569131+00:00",
+  "mrr": 1.0,
+  "generated_at": "2026-12-01T20:06:39.619176+00:00",
   "hardware": {
     "platform": "Windows-10-10.0.26300-SP0",
     "python": "3.11.16",

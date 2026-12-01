@@ -282,6 +282,19 @@ _INTENT_WORDS = {
     "visible",
     "show",
     "montre",
+    # memory questions ("did you see / have you seen ... before?") - the verbs are not content to search for
+    "seen",
+    "saw",
+    "have",
+    "has",
+    "before",
+    "earlier",
+    "vu",
+    "vue",
+    "avez",
+    "vous",
+    "avant",
+    "deja",
 }
 _N_MIN = re.compile(r"\b(\d+|one|two|three|five|ten|une|un|deux|trois|cinq|dix)\s*(minutes?|mins?|min)\b")
 _N_SEC = re.compile(r"\b(\d+|thirty|ten|twenty|trente|dix|vingt)\s*(seconds?|secs?|secondes?)\b")
@@ -353,6 +366,15 @@ def find_objects(norm: str) -> list[str]:
     if "stop sign" in found and "sign" in found:
         found.remove("sign")
     return found
+
+
+GENERIC_PLACE_WORDS = {"door", "porte", "wall", "mur", "room", "salle", "floor", "etage"}
+
+
+def named_content(pq: ParsedQuery) -> list[str]:
+    """Words the user said that must appear as TEXT ("the EXIT door", "the room 204 door"): keywords that are
+    neither object names (chair, chaise, door...) nor generic place words."""
+    return [k for k in pq.keywords if k not in GENERIC_PLACE_WORDS and not find_objects(k)]
 
 
 def parse_query(text: str, language: str) -> ParsedQuery:

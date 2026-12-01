@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.text import fuzzy_contains, normalize
 from app.models.orm import Frame
-from app.services.retrieval.query_parser import OBJECT_SYNONYMS, ParsedQuery
+from app.services.retrieval.query_parser import OBJECT_SYNONYMS, ParsedQuery, named_content
 
 if TYPE_CHECKING:
     from app.services.container import AIServices
@@ -39,6 +39,8 @@ WEIGHTS["emotion"] = WEIGHTS["describe"]
 # Situational adjustments to WEIGHTS (all score-fusion weights live in this module).
 READ_TEXT_NAMED_CONTENT = {"text": 0.25, "lexical": 0.4, "recency": 0.15, "sem_text": 0.1, "quality": 0.1}
 FIND_OBJECT_LEXICAL = 0.25  # "where did I see the toilets?" may be evidenced by sign text only
+# "did you see the EXIT door?": the named text decides which door, not which door is newest
+FIND_OBJECT_NAMED_CONTENT = {"object": 0.3, "lexical": 0.45, "recency": 0.1, "sem_text": 0.05, "quality": 0.1}
 READ_TEXT_ON_OBJECT = 0.3  # "what was written on the door I just passed" -> prefer frames with a door
 
 
@@ -48,12 +50,15 @@ def fusion_weights(pq: ParsedQuery) -> dict[str, float]:
         weights.update(READ_TEXT_NAMED_CONTENT)
     if pq.intent == "find_object":
         weights["lexical"] = FIND_OBJECT_LEXICAL
+        if named_content(pq):
+            weights = dict(FIND_OBJECT_NAMED_CONTENT)
     if pq.intent == "read_text" and any(o != "sign" for o in pq.objects):
         weights["object"] = READ_TEXT_ON_OBJECT
     return weights
 
 
 JUST_PASSED_EXCLUDE_S = 4.0
+JUST_PASSED_WINDOW_S = 60.0  # "the door I just passed" means within the last minute when there is one
 NOW_WIDEN_S = 60.0  # "what does this sign say?" just after the sign left the frame  # "the sign I just passed" must not be answered from what is in view now
 
 
@@ -176,7 +181,29 @@ def retrieve(
             pool = [f for f in frames if (now - f.last_seen_at).total_seconds() <= NOW_WIDEN_S]
             widened = True
     elif pq.just_passed:
-        pool = [f for f in frames if (now - f.last_seen_at).total_seconds() > JUST_PASSED_EXCLUDE_S]
+        # what is in front of the user now is not what they passed: the newest view (a live stream keeps
+        # refreshing it) and anything seen in the last few seconds
+        pool = [
+            f
+            for f in frames
+            if (now - f.last_seen_at).total_seconds() > JUST_PASSED_EXCLUDE_S and f is not latest
+        ]
+        # "just passed" = the last minute: if something relevant was seen then, older views do not compete;
+        # if not, the older memory still answers (and the answer says how long ago)
+        wanted = set(pq.objects) - {"sign"}
+        last_minute = [
+            f
+            for f in pool
+            if (now - f.last_seen_at).total_seconds() <= JUST_PASSED_WINDOW_S
+            and (
+                # "the DOOR I just passed": a door must be in that minute (a sign alone is not the door)
+                any(d.label in wanted for d in f.detections)
+                if wanted
+                else (pq.intent == "read_text" and bool(f.text_content))
+            )
+        ]
+        if last_minute:
+            pool = last_minute
 
     weights = fusion_weights(pq)
     sem_text: dict[str, float] = {}
