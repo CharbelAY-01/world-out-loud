@@ -32,6 +32,7 @@ from app.api.routes_system import _auth_ws
 from app.database.base import db_session
 from app.models.orm import StreamSession
 from app.services.webrtc.call import Role
+from app.services.webrtc.nat import advertised_ip
 from app.services.webrtc.rooms import Participant, SignalError
 from app.state import get_state
 
@@ -93,6 +94,8 @@ async def rtc_signal(ws: WebSocket) -> None:
     except SignalError as exc:
         await ws.close(code=4429, reason=str(exc))
         return
+    if st.settings.rtc_udp_ports:  # container mode: answer with the laptop address this client reached
+        participant.advertise_ip = advertised_ip(ws.headers.get("host"), st.settings.rtc_advertise_ip)
     token = str(hello.get("token", ""))
     # re-authorise on a fixed schedule, NOT only when the socket is idle: a client that keeps sending
     # (heartbeats, candidates) must not escape revocation

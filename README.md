@@ -33,15 +33,16 @@ The full report (requirements, design, database, AI, tests, demo, team) is in
 
 ## Quick start
 
-### Docker
+### Docker (any network)
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\windows\setup-https.ps1   # once: local CA + server certificate
-docker compose up -d --build                                              # db (pgvector/pgvector:0.8.0-pg17) + server
+powershell -ExecutionPolicy Bypass -File scripts\windows\start-docker.ps1   # after joining a Wi-Fi or hotspot
 ```
-Open `https://localhost:8443/dashboard/` (admin password: `WOL_ADMIN_PASSWORD` in `.env`). Live phone video over
-WebRTC needs the native run below.
+One command: it renews the certificate when the laptop is on a new network, opens the firewall once, starts the
+GPU model if installed, then the database (pgvector/pgvector:0.8.0-pg17) and the server. Open
+`https://localhost:8443/dashboard/` (admin password: `WOL_ADMIN_PASSWORD` in `.env`). The phone app finds the
+laptop by itself, live video and calls included (WebRTC on UDP 40000-40019). Details: `docs/setup/DOCKER.md`.
 
-### Native Windows (reference setup for phone demos)
+### Native Windows
 Prerequisites: Python 3.11, Node.js 20+, Docker Desktop (for the database), Git. No paid service.
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\bootstrap_windows.ps1        # once: venv, CPU torch, npm, .env, models

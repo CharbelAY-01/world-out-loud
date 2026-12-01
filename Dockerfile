@@ -29,10 +29,15 @@ WORKDIR /app/backend
 # CPU-only PyTorch first (the default index would pull multi-GB CUDA wheels)
 RUN pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
 COPY backend/pyproject.toml ./
+# dependencies first, from pyproject only (a placeholder package), so a code change does not reinstall them;
+# the server runs from /app/backend, where the real code is copied next
+RUN mkdir app && touch app/__init__.py \
+ && pip install ".[ml]" \
+ && pip uninstall -y world-out-loud-backend \
+ && rm -rf app build *.egg-info
 COPY backend/app app
 COPY backend/alembic alembic
 COPY backend/alembic.ini ./
-RUN pip install ".[ml]"
 
 # the server finds the web apps at <repo>/apps/*/dist (REPO_ROOT = /app)
 COPY --from=web /src/apps/dashboard/dist /app/apps/dashboard/dist

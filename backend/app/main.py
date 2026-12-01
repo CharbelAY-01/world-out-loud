@@ -34,6 +34,7 @@ from app.services.navigation import nearest_obstacle, obstacle_text
 from app.services.retention.service import cleanup_orphans, get_retention_hours, purge_expired
 from app.services.safety.proactive import ProactiveConfig, ProactiveEngine
 from app.services.streaming.manager import StreamManager
+from app.services.webrtc.nat import install_port_range, parse_port_range
 from app.services.webrtc.rooms import RtcManager
 from app.state import AppState, set_state
 from app.workers.frame_processor import FrameProcessor, FrameTask
@@ -123,6 +124,9 @@ def build_state(s: Settings) -> AppState:
 
         threading.Thread(target=update, name="rtc-state", daemon=True).start()
 
+    udp_ports = parse_port_range(s.rtc_udp_ports)
+    if udp_ports:
+        install_port_range(*udp_ports)
     rtc = RtcManager(
         ice_servers=s.rtc_ice_servers,
         analysis_fps=s.analysis_fps,

@@ -109,6 +109,10 @@ class Settings(BaseSettings):
     # LAN-only by default: no STUN/TURN. Add e.g. "stun:stun.l.google.com:19302" only if a network needs it
     # (STUN discovers public addresses; it does NOT relay media - that needs a TURN server).
     rtc_ice_servers: list[str] = []
+    # Container mode (Docker): WebRTC uses only these UDP ports (published 1:1 by compose) and puts the laptop's
+    # address in its candidates - the IP the client connected to, or rtc_advertise_ip. Empty = native run.
+    rtc_udp_ports: str = ""
+    rtc_advertise_ip: str = ""
     rtc_max_viewers: int = 3
     rtc_viewer_fps: float = 15.0
     rtc_ring_timeout_s: float = 30.0

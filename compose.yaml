@@ -34,6 +34,8 @@ services:
         condition: service_healthy
     ports:
       - "8443:8443"
+      # WebRTC media (phone camera, call audio): the server binds only these UDP ports inside the container
+      - "40000-40019:40000-40019/udp"
     env_file:
       - path: .env # admin password, secret key, model choices (never baked into the image)
         required: false
@@ -43,6 +45,9 @@ services:
       # GPU vision model runs on the Windows host (scripts/windows/start-vlm-gpu.ps1); the container reaches it here.
       # Without it, answers fall back to the evidence-only mode (OCR + objects), as on any CPU-only setup.
       WOL_VLM_LLAMACPP_URL: "http://host.docker.internal:8090"
+      # WebRTC from a container: fixed UDP ports (published above) and, in the candidates, the laptop address the
+      # phone connected to - so it works on any Wi-Fi with nothing to set (backend/app/services/webrtc/nat.py)
+      WOL_RTC_UDP_PORTS: "40000-40019"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:

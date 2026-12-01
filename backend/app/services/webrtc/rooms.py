@@ -34,6 +34,7 @@ from app.services.image_processing.privacy import LiveFaceRedactor
 from app.services.safety.obstacle import ObstacleDetector, looming_avoid
 from app.services.webrtc.call import CallError, CallState, Role
 from app.services.webrtc.call_voice import CallUtteranceCutter, parse_call_command
+from app.services.webrtc.nat import rewrite_host_candidates
 from app.services.webrtc.tracks import ForwardedAudioTrack, ForwardedVideoTrack
 
 logger = logging.getLogger("wol.rtc")
@@ -65,6 +66,8 @@ class Participant:
     audio_frames_in: int = 0
     msg_times: list[float] = field(default_factory=list)
     voice: CallUtteranceCutter | None = None
+    # container mode: the laptop address written into this participant's host candidates (see nat.py)
+    advertise_ip: str | None = None
 
 
 @dataclass(eq=False)
@@ -333,7 +336,10 @@ class RtcManager:
                 pc.addTrack(p.out_video)
             answer = await pc.createAnswer()
             await pc.setLocalDescription(answer)
-            await p.send({"type": "answer", "sdp": pc.localDescription.sdp})
+            local_sdp = pc.localDescription.sdp
+            if p.advertise_ip:
+                local_sdp = rewrite_host_candidates(local_sdp, p.advertise_ip)
+            await p.send({"type": "answer", "sdp": local_sdp})
 
     async def _add_candidate(self, p: Participant, cand: Any) -> None:
         if not cand:
