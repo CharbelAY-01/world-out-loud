@@ -290,7 +290,7 @@ flowchart TD
 | Speech recognition | faster-whisper 1.1.1 (CTranslate2, int8, CPU) | Local, multilingual, fast enough on CPU. |
 | Vision-language model | Qwen3-VL-8B-Instruct GGUF Q4_K_M, llama.cpp b12244 Vulkan, Intel Arc 140V iGPU | Strongest free local VLM that answers in a few seconds on this laptop. |
 | Speech output | Android TTS via flutter_tts; Web Speech API in the PWA | On-device voices, no cloud. |
-| Packaging | Docker Compose (`db` + `server`), Node 24 build stage, CPU PyTorch 2.14.1 | One-command demo; native Windows run for phone demos. |
+| Packaging | Docker Compose (`db` + `server`), Node 24 build stage, CPU PyTorch 2.14.1 | One-command demo on any network (`scripts/windows/start-docker.ps1`: certificate, firewall, GPU model, compose); live phone video over WebRTC on UDP 40000-40019. |
 | Tests and CI | pytest 9.1.1, Vitest 2.1.9, Playwright 1.64.1 + axe, flutter test, Ruff, mypy, ESLint, GitHub Actions | Same checks locally and in CI. |
 
 ---
@@ -624,19 +624,20 @@ The proposal's requirements and its two bonuses are covered in section 2. The pr
 
 | Feature | What it does | Where | Verified by |
 |---|---|---|---|
-| Where am I? | GPS fix → street, area and city from the phone's geocoder; never reads coordinates; says the area only when the fix is coarse (> 50 m) and states the accuracy | `apps/mobile-flutter/lib/src/sensing.dart`, `app_state.dart` (`whereAmI`) | `app_test.dart`, `voice_test.dart` (EN/FR phrasings); phone |
+| Where am I? | GPS fix → street, area and city from the phone's geocoder; never reads coordinates; says the area only when the fix is coarse (> 50 m) and states the accuracy; if the phone's own Location switch is off, says so and shows Android's "Turn on location?" dialog | `apps/mobile-flutter/lib/src/sensing.dart`, `app_state.dart` (`whereAmI`) | `app_test.dart`, `voice_test.dart` (EN/FR phrasings); phone |
 | Which way am I facing? | Compass heading of the back camera (gravity + magnetic field), spoken as a cardinal direction | `sensing.dart` (`CompassMath`) | `sensing_test.dart` (north ≈ 0°, east ≈ 90°) |
 | Location sharing (opt-in) | "Share my location" / "stop sharing": the position goes to the helper only while sharing is on | `app_state.dart`, `backend/app/services/webrtc/rooms.py` | `app_test.dart`, `test_webrtc.py` |
 | Emergency | "Emergency": shares the position once (even if sharing is off) and calls the helper | `app_state.dart` (`emergency`), `rooms.py` | `app_test.dart`, `test_webrtc.py` |
 | Helper's live map | The shared position on Google Maps (default), satellite or OpenStreetMap | `apps/dashboard/src/components/PhoneMap.tsx`, `GoogleMapEmbed.tsx` | `phoneMap.test.tsx` |
 | Walking guidance | "Can I pass?": live frame + detections + depth + vision model → what is ahead / left / right, rough distances, a careful suggestion; never "safe" | `backend/app/services/navigation.py`, `answering.py` | `test_navigation.py`, `test_depth.py`; phone |
-| Keep-checking mode | After a walking answer, re-checks every 4 s for up to 60 s and speaks only when the way changes | `app_state.dart` (guiding), `navigation.py` | `test_navigation.py` (`state_key_for_keep_checking_mode`), `app_test.dart` |
+| Keep-checking mode | After a walking answer, asks "Can I pass?" every 4 s for a minute (up to 3 while the user keeps walking) and speaks only when the way changes; something in the way cuts a long answer short (vibration + warning) | `app_state.dart` (guiding), `navigation.py` | `test_navigation.py` (`state_key_for_keep_checking_mode`), `app_test.dart` |
 | Door state and width | "Is the door open?": focused check of the door; width spoken only when measurable (0.6–1.5 m, face-on) | `answering.py`, `navigation.py`, `services/depth/engine.py` | `test_depth.py` (width, edge-on door gets no width); phone (open and closed both correct) |
 | Phone orientation (accelerometer) | If the camera points at the floor (> 55° down) or the ceiling for 2 s, the phone says "Camera faces the floor. Raise the phone." / "Camera faces up. Lower the phone." (at most once a minute, EN/FR) | `sensing.dart` (`TiltMonitor`), `app_state.dart` | `sensing_test.dart` (tilt) |
 | Turning (gyroscope) | Detects turning on the spot; while turning, the optical-flow obstacle cue is suppressed (turning makes the whole image move, which would cause false alarms); the detector/depth proximity check keeps running | `sensing.dart` (`TurnDetector`), `rooms.py` | `sensing_test.dart`, `test_webrtc.py` |
 | Steps and floors | Step count ("how many steps?"); floor changes from the barometer (~0.12 hPa per metre, announced after ~2.6 m), by stairs or by lift | `sensing.dart` (`StepDetector`, `FloorTracker`) | `sensing_test.dart` (steps, barometer floors) |
 | Calls with no buttons | Helper calls → the phone says "{name} wants to talk. Say accept, or decline." and re-asks every 6 s if unclear; the user answers by speaking. "Call the assistant" rings the dashboard. During the call: "mute", "unmute", "end the call" (the server listens to the call audio for these three only). The microphone opens only after "accept". | `voice.dart` (`parseCallReply`), `app_state.dart`, `backend/app/services/webrtc/call_voice.py`, `call.py` | `voice_test.dart`, `app_test.dart`, `test_call_voice_and_cues.py`, `test_webrtc.py`; phone (accept, decline and "call the assistant" by voice) |
 | More kinds of questions | Count objects; "where did I see…?"; "what was here N minutes ago?"; describe the scene; time and date; greetings; identity and emotion questions refused | `services/retrieval/query_parser.py`, `answering.py` | `test_answers.py`, `test_navigation.py`, `test_language_and_safety.py` |
+| Memory recall | "The door I just passed" = a door seen in the last minute (never the one in view now), else older memory with "N minutes ago"; "Did you see the door before?" / "the EXIT door?" searches the whole memory and picks the door whose text matches, reading it aloud | `services/retrieval/hybrid.py`, `answering.py` | `test_memory_recall.py`; `docs/qa/results/memory_eval.md` (Recall@1 27/27) |
 | Proactive notices (opt-in) | "A door-like object may be visible", "new readable text": confidence threshold, per-key cooldown, de-duplication, priority door > stairs > text; never claims open/closed or clear | `backend/app/services/safety/proactive.py` | `test_security_privacy.py` (off by default, threshold, cooldown, de-duplication) |
 | Parking / driving questions | Read the sign and say what it means for someone on foot ("cars may be moving here"); never a verdict | `query_parser.py`, `answering.py` (`for_pedestrian`) | `test_pedestrian.py`; phone |
 | Voice control of the app | Pause / resume, stop assistance, speak English / French, slower / faster, repeat, status, help, erase my session (with spoken confirmation) | `voice.dart`, `app_state.dart` | `voice_test.dart`, `voice_flow_test.dart`; phone |
@@ -685,9 +686,9 @@ The proposal's requirements and its two bonuses are covered in section 2. The pr
 
 | Suite | Command | Result |
 |---|---|---|
-| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 331 passed |
+| Backend, deterministic (PostgreSQL + pgvector, real ffmpeg, test doubles for models) | `pytest -q` | 344 passed |
 | Backend, real models | `pytest -q -m ml` | 9 passed |
-| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 286 passed, 2 skipped (need a live server) |
+| Android app (unit, widget, voice flow, WebRTC controller) | `flutter test` | 291 passed, 2 skipped (need a live server) |
 | Dashboard unit/component (Vitest) | `npm run test -w @wol/dashboard` | 67 passed |
 | Web client unit/component (Vitest) | `npm run test -w @wol/mobile-pwa` | 103 passed |
 | Dashboard end-to-end (Playwright + axe, synthetic phone) | `npm run e2e -w @wol/dashboard` | 11 passed, 1 skipped by design (desktop and tablet; axe 0 violations) |
@@ -705,12 +706,12 @@ All figures come from `docs/qa/METRICS.md` and `docs/qa/results/*.md`. They were
 
 | Metric | Value | 95 % CI |
 |---|---|---|
-| Recall@1 | 23/27 = 0.85 | 0.68–0.94 |
+| Recall@1 | 27/27 = 1.00 | 0.88–1.00 |
 | Recall@3 | 27/27 = 1.00 | 0.88–1.00 |
 | Recall@5 | 27/27 = 1.00 | 0.88–1.00 |
-| MRR | 0.926 | — |
+| MRR | 1.000 | — |
 
-Fusion ablation (same 27 queries): all signals R@1 0.852 / MRR 0.926; without recency 0.667 / 0.796; without lexical 0.704 / 0.828; without semantic 0.778 / 0.889; without recency and lexical 0.556 / 0.719.
+Fusion ablation (same 27 queries, measured before the one-minute rule for "just passed" questions): all signals R@1 0.852 / MRR 0.926; without recency 0.667 / 0.796; without lexical 0.704 / 0.828; without semantic 0.778 / 0.889; without recency and lexical 0.556 / 0.719.
 
 **Answer accuracy and groundedness** (51 questions, evidence-only mode):
 
@@ -834,7 +835,7 @@ Plan for consenting participants (at least 2; informed consent signed first; no 
 - iOS is not built (needs a Mac and Xcode).
 - Accuracy figures come from small synthetic sets. Real-world OCR, detection, ASR with accents and noise, and obstacle-cue accuracy while walking are not measured.
 - The obstacle cue and proactive notices can miss things. They are attention aids, not navigation aids.
-- WebRTC from the phone into the Docker server may not connect (container address not reachable). Use the native Windows run for phone demos.
+- WebRTC into the Docker server needs the phone and the laptop on the same local network (no TURN relay). It uses UDP 40000-40019 and the laptop address the phone connected to (`backend/app/services/webrtc/nat.py`); verified with the WebRTC phone simulator over the laptop's network address.
 - The vision model needs the laptop's GPU server; without it, answers are evidence-only (OCR + object labels) and cannot describe layouts or actions.
 - One laptop, one admin; not production hosting.
 - Colour questions almost always end in "I'm not sure": the verifier rejects colour words because small models guess colours badly. This is deliberate.
@@ -945,7 +946,7 @@ Commit history: see `git shortlog -sn`.
 **Future work.**
 - Tests with consenting blind and visually impaired users, and a full TalkBack pass.
 - Real-world accuracy sets (consented photos and recordings) for OCR, detection, ASR and the obstacle cue; tape-measure validation of distances.
-- A TURN relay, so WebRTC works on any network, including from Docker.
+- A TURN relay, so WebRTC also works when the phone and the laptop are on different networks.
 - iOS build; Arabic with right-to-left UI once speech, OCR and TTS are validated.
 - An HNSW index per embedding space if memory grows beyond the PoC scale.
 
