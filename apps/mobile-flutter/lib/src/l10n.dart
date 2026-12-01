@@ -199,7 +199,7 @@ const Map<String, String> _en = {
   'status.mic.paused': 'paused',
   'voice.sub.guiding': 'Checking the way every few seconds. Say stop to stop.',
   'guide.question': 'Can I pass?',
-  'guide.started': 'Checking the way for one minute. Say stop to stop.',
+  'guide.started': 'Checking the way for one minute, longer while you keep walking. Say stop to stop.',
   'guide.stopped': 'Stopped checking.',
   'guide.ended': 'Stopped checking the way.',
   'guide.notGuiding': 'I\'m not checking the way right now. Say keep checking to start.',
@@ -218,6 +218,12 @@ const Map<String, String> _en = {
   'sense.locationOn': 'Location sharing on. Your helper can see where you are.',
   'sense.locationOff': 'Location sharing is off.',
   'sense.locationUnavailable': 'Location is not available. Check that location is turned on in the phone settings and allowed for World Out Loud.',
+  'sense.serviceAsk':
+      'The phone\'s location is switched off. A window now asks to turn it on: tap Turn on, or ask someone nearby.',
+  'sense.serviceOff':
+      'The phone\'s location is still off, so I cannot tell where you are. Say where am I to try again.',
+  'sense.locationDenied':
+      'World Out Loud is not allowed to use your location. It can be allowed in the phone settings, under apps.',
   'sense.emergencySent': 'I have alerted your helper and shared your position. Calling them now.',
   'sense.emergencyNoFix': 'I have alerted your helper, but I could not get your position. Calling them now.',
   'sense.steps': 'You have walked about {n} steps since assistance started.',
@@ -481,7 +487,7 @@ const Map<String, String> _fr = {
   'status.mic.paused': 'en pause',
   'voice.sub.guiding': 'Je vérifie le passage toutes les quelques secondes. Dites arrête pour arrêter.',
   'guide.question': 'Est-ce que je peux passer ?',
-  'guide.started': 'Je vérifie le passage pendant une minute. Dites arrête pour arrêter.',
+  'guide.started': 'Je vérifie le passage pendant une minute, plus longtemps si vous continuez à marcher. Dites arrête pour arrêter.',
   'guide.stopped': 'Vérification arrêtée.',
   'guide.ended': 'Vérification du passage terminée.',
   'guide.notGuiding': 'Je ne vérifie pas le passage en ce moment. Dites continue de vérifier pour commencer.',
@@ -501,6 +507,9 @@ const Map<String, String> _fr = {
   'sense.locationOn': 'Partage de position activé. La personne qui vous aide voit où vous êtes.',
   'sense.locationOff': 'Le partage de position est désactivé.',
   'sense.locationUnavailable': 'La localisation n\'est pas disponible. Vérifiez qu\'elle est activée dans les réglages du téléphone et autorisée pour World Out Loud.',
+  'sense.serviceAsk': 'La localisation du téléphone est désactivée. Une fenêtre demande de l\'activer : appuyez sur Activer, ou demandez à quelqu\'un à côté.',
+  'sense.serviceOff': 'La localisation du téléphone est toujours désactivée, je ne peux donc pas dire où vous êtes. Dites où suis-je pour réessayer.',
+  'sense.locationDenied': 'World Out Loud n\'a pas le droit d\'utiliser votre position. Vous pouvez l\'autoriser dans les réglages du téléphone, dans applications.',
   'sense.emergencySent': 'J\'ai prévenu la personne qui vous aide et partagé votre position. Je l\'appelle maintenant.',
   'sense.emergencyNoFix':
       'J\'ai prévenu la personne qui vous aide, mais je n\'ai pas pu obtenir votre position. Je l\'appelle maintenant.',

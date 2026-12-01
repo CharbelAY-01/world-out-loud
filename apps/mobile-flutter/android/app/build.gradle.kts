@@ -47,3 +47,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // the system "Turn on location?" dialog (same version as the geolocator plugin uses)
+    implementation("com.google.android.gms:play-services-location:21.2.0")
+}

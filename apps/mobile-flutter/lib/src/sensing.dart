@@ -287,8 +287,15 @@ class LocationUpdate extends SenseEvent {
 }
 
 /// Injected into AppState (tests use a fake).
+/// Why location can or cannot be used: [serviceOff] = the phone's own Location switch is off (permission alone
+/// is not enough); [denied] = World Out Loud is not allowed to use it.
+enum LocationReady { ok, serviceOff, denied }
+
 abstract class Sensors {
   Stream<SenseEvent> get events;
+
+  /// Checks (and, with [request], asks for) the phone's Location switch and the app permission.
+  Future<LocationReady> prepareLocation({bool request = true});
   int get steps;
   double? get heading;
   GeoFix? get lastFix;
@@ -389,13 +396,30 @@ class DeviceSensors implements Sensors {
     }
   }
 
+  static const _loc = MethodChannel('org.worldoutloud/location');
+
+  @override
+  Future<LocationReady> prepareLocation({bool request = true}) async {
+    try {
+      if (!await Geolocator.isLocationServiceEnabled()) {
+        if (!request) return LocationReady.serviceOff;
+        // Android's "Turn on location?" dialog (native side); true once the user accepted it
+        final on = await _loc.invokeMethod<bool>('requestOn') ?? false;
+        if (!on) return LocationReady.serviceOff;
+      }
+      var p = await Geolocator.checkPermission();
+      if (p == LocationPermission.denied && request) p = await Geolocator.requestPermission();
+      if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return LocationReady.denied;
+      return LocationReady.ok;
+    } catch (_) {
+      return LocationReady.serviceOff;
+    }
+  }
+
   @override
   Future<bool> enableLocation({bool request = true}) async {
     try {
-      if (!await Geolocator.isLocationServiceEnabled()) return false;
-      var p = await Geolocator.checkPermission();
-      if (p == LocationPermission.denied && request) p = await Geolocator.requestPermission();
-      if (p == LocationPermission.denied || p == LocationPermission.deniedForever) return false;
+      if (await prepareLocation(request: request) != LocationReady.ok) return false;
       await _gps?.cancel();
       _gps =
           Geolocator.getPositionStream(

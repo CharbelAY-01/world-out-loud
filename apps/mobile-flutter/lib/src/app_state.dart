@@ -182,7 +182,11 @@ class AppState extends ChangeNotifier {
   bool guiding = false;
   Timer? _guideTimer;
   DateTime _guideUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _guideStarted = DateTime.fromMillisecondsSinceEpoch(0);
   String? _guideState;
+  bool _walking = false; // from the step detector
+  /// While the user keeps walking the checks go on, up to this many times [guideDuration].
+  static const guideMaxSpans = 3;
   String _guideQuestion = '';
   bool _guideInFlight = false;
   int guideChecks = 0;
@@ -1236,24 +1240,33 @@ class AppState extends ChangeNotifier {
     _thinkingCue?.cancel();
     if (seq != _utteranceSeq) return; // cancelled meanwhile
     lastAnswer = a;
+    // checking starts while the answer is still being spoken, so a long description cannot hide what the user
+    // walks towards meanwhile
+    final started = _maybeStartGuiding(question, a);
+    final st = _guideState;
     await _deliver(a);
-    _maybeStartGuiding(question, a);
+    // announced after the answer, unless a check already had to cut in with something new
+    if (started && guiding && _guideState == st) await _say(t('guide.started'));
   }
 
   // ------------------------------------------------------------------------ keep checking the way
 
-  void _maybeStartGuiding(String question, Answer a) {
+  /// True when checking was not running before (the caller announces it).
+  bool _maybeStartGuiding(String question, Answer a) {
     final st = a.navState;
-    if (st == null || st == 'dark' || st == 'crossing' || !assistanceOn || inCall) return;
+    if (st == null || st == 'dark' || st == 'crossing' || !assistanceOn || inCall) return false;
     final already = guiding;
     guiding = true;
-    _guideQuestion = question;
+    // the re-checks ask about the way ahead, not the original question: a full scene description every few
+    // seconds is slow and keeps talking while the user walks
+    _guideQuestion = t('guide.question');
     _guideState = st;
+    if (!already) _guideStarted = _clock();
     _guideUntil = _clock().add(guideDuration);
     _guideTimer?.cancel();
     _guideTimer = Timer.periodic(guideInterval, (_) => unawaited(_guideTick()));
     notifyListeners();
-    if (!already) unawaited(_say(t('guide.started')));
+    return !already;
   }
 
   void _stopGuiding({String? say}) {
@@ -1271,24 +1284,37 @@ class AppState extends ChangeNotifier {
       _stopGuiding();
       return;
     }
-    if (_clock().isAfter(_guideUntil)) {
+    final now = _clock();
+    if (_walking) {
+      // still walking: keep checking, within a hard cap
+      final cap = _guideStarted.add(guideDuration * guideMaxSpans);
+      final next = now.add(guideDuration);
+      if (next.isAfter(_guideUntil)) _guideUntil = next.isAfter(cap) ? cap : next;
+    }
+    if (now.isAfter(_guideUntil)) {
       _stopGuiding(say: t('guide.ended'));
       return;
     }
-    if (_busy || _speaking || speaker.speaking || _guideInFlight) return; // the user comes first
+    // the user's own question comes first; an answer still being spoken does NOT pause the checks, because
+    // the user may be walking towards something while it talks
+    // (_busy while talking = the answer to the user's question is being spoken; while silent = it is still
+    // being heard or prepared)
+    if ((_busy && !_speaking && !speaker.speaking) || _guideInFlight) return;
     _guideInFlight = true;
     final seq = _utteranceSeq;
     try {
       final a = await api.ask(sessionId!, _guideQuestion, lang.code, voice: false, guide: true);
       guideChecks++;
-      if (!guiding || seq != _utteranceSeq || _busy || _speaking) return;
+      final talking = _speaking || speaker.speaking;
+      if (!guiding || seq != _utteranceSeq || (_busy && !talking)) return;
       final st = a.navState;
       if (st == null || st == _guideState) return; // nothing new: stay quiet
+      final urgent = st.startsWith('blocked') || st == 'close' || st == 'door_closed';
+      if (talking && !urgent) return; // not urgent: said after the current sentence (state not consumed)
       _guideState = st;
       lastAnswer = a;
-      if (st.startsWith('blocked') || st == 'close' || st == 'door_closed') {
-        await haptic?.call(Haptic.warning);
-      }
+      if (talking) await stopSpeaking(); // something is in the way: cut the description short
+      if (urgent) await haptic?.call(Haptic.warning);
       await _deliver(a);
     } on ApiException {
       // a missed check is not worth an announcement; the next tick tries again
@@ -1369,7 +1395,12 @@ class AppState extends ChangeNotifier {
         await _say(h == null ? t('sense.noCompass') : t('sense.facing', {'dir': CompassMath.cardinal(lang, h)}));
       case VoiceCommand.locationOn:
         _busy = false;
-        await _say(await setLocationSharing(true) ? t('sense.locationOn') : t('sense.locationUnavailable'));
+        final ready = await _prepareLocationAloud();
+        if (ready != LocationReady.ok) {
+          await _say(t(ready == LocationReady.denied ? 'sense.locationDenied' : 'sense.serviceOff'));
+        } else {
+          await _say(await setLocationSharing(true) ? t('sense.locationOn') : t('sense.locationUnavailable'));
+        }
       case VoiceCommand.locationOff:
         _busy = false;
         await setLocationSharing(false);
@@ -1478,6 +1509,7 @@ class AppState extends ChangeNotifier {
   void _onSense(SenseEvent e) {
     switch (e) {
       case MotionState(:final walking, :final turning):
+        _walking = walking;
         rtc?.sendInfo({'type': 'motion', 'walking': walking, 'turning': turning});
       case LocationUpdate(:final fix):
         if (locationSharing) {
@@ -1501,6 +1533,17 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// When the phone's Location switch is off, say so BEFORE Android's "Turn on location?" dialog appears, so a
+  /// user who cannot see the screen knows what the dialog is (TalkBack reads its single button).
+  Future<LocationReady> _prepareLocationAloud() async {
+    final s = sensors;
+    if (s == null) return LocationReady.serviceOff;
+    final now = await s.prepareLocation(request: false);
+    if (now != LocationReady.serviceOff) return now == LocationReady.ok ? now : await s.prepareLocation();
+    await _say(t('sense.serviceAsk'));
+    return s.prepareLocation();
+  }
+
   Future<bool> setLocationSharing(bool on) async {
     final s = sensors;
     if (on) {
@@ -1519,6 +1562,10 @@ class AppState extends ChangeNotifier {
   Future<String> whereAmI() async {
     final s = sensors;
     if (s == null) return t('sense.locationUnavailable');
+    // the phone's own Location switch may be off even though the app is allowed: ask to turn it on, aloud
+    final ready = await _prepareLocationAloud();
+    if (ready == LocationReady.serviceOff) return t('sense.serviceOff');
+    if (ready == LocationReady.denied) return t('sense.locationDenied');
     final fix = await s.currentFix();
     if (fix == null) return t(locationSharing ? 'sense.noFix' : 'sense.locationAsk');
     final place = await s.placeOf(fix, lang);

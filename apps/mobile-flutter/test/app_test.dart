@@ -369,6 +369,45 @@ void main() {
     expect(h.speaker.spoken, contains('Stopped checking the way.'));
   });
 
+  testWidgets('keep checking asks about the way ahead, not the original question again', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    await speak(tester, h, 'Can I pass through this door here?');
+    expect(h.state.guiding, isTrue);
+    await act(tester, () => until(() => h.state.guideChecks >= 2, what: 'two checks'));
+    final checks = h.server.questions.where((r) => (jsonDecode(r.body) as Map)['input_mode'] == 'guide');
+    expect(checks.map((r) => (jsonDecode(r.body) as Map)['text']).toSet(), {'Can I pass?'});
+  });
+
+  testWidgets('something in the way cuts a long answer short (the user may be walking meanwhile)', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.server.navStates = ['open', 'blocked:chair'];
+    h.speaker.hold = true; // the first answer keeps talking
+    h.server.heard = 'Can I pass?';
+    await act(tester, () async {
+      await h.mic.say();
+      await until(() => h.speaker.spoken.contains('Walking answer: blocked:chair.'), what: 'warning cut in');
+    });
+    expect(h.speaker.stops, greaterThanOrEqualTo(1), reason: 'the long answer was stopped');
+    expect(h.haptics, contains(Haptic.warning));
+    h.speaker.hold = false;
+    h.speaker.finish();
+  });
+
+  testWidgets('keep checking goes on while the user keeps walking', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.sensors.emit(MotionState(walking: true, turning: false));
+    await speak(tester, h, 'Can I pass?');
+    expect(h.state.guiding, isTrue);
+    // guideDuration is 3 s in the harness: still checking after 4 s because the user is walking
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 4)));
+    expect(h.state.guiding, isTrue);
+    h.sensors.emit(MotionState(walking: false, turning: false));
+    await act(tester, () => until(() => !h.state.guiding, what: 'ended after stopping'));
+  });
+
   testWidgets('"keep checking" by voice starts it; pausing stops it', (tester) async {
     final h = await boot(tester, store: paired);
     await startLive(tester, h);
@@ -452,9 +491,39 @@ void main() {
       expect(describe['input_mode'], 'voice');
       h.sensors.permission = false;
       await speak(tester, h, 'Where am I?');
-      expect(h.speaker.spoken, contains('Location is off. Say location on to turn it on.'));
+      expect(h.speaker.spoken, contains(startsWith('World Out Loud is not allowed to use your location.')));
     },
   );
+
+  testWidgets(
+    'phone Location switched OFF (permission granted): it says so, shows the "turn on" dialog, then answers',
+    (tester) async {
+      final h = await boot(tester, store: paired);
+      await startLive(tester, h);
+      h.sensors.serviceOn = false;
+      await speak(tester, h, 'Where am I?');
+      expect(h.sensors.serviceRequests, 1, reason: 'Android "Turn on location?" dialog requested');
+      final ask = h.speaker.spoken.indexWhere((s) => s.startsWith("The phone's location is switched off."));
+      final place = h.speaker.spoken.indexWhere((s) => s.startsWith('You are near Rue Hamra'));
+      expect(ask, greaterThanOrEqualTo(0), reason: 'explained before the dialog');
+      expect(place, greaterThan(ask), reason: 'answered once location is on');
+    },
+  );
+
+  testWidgets('phone Location stays off (dialog refused): a clear spoken reason, for both commands', (tester) async {
+    final h = await boot(tester, store: paired);
+    await startLive(tester, h);
+    h.sensors
+      ..serviceOn = false
+      ..acceptService = false;
+    bool stillOff(String s) => s.startsWith("The phone's location is still off");
+    await speak(tester, h, 'Where am I?');
+    expect(h.speaker.spoken.where(stillOff), hasLength(1));
+    await speak(tester, h, 'Share my location');
+    await act(tester, () => until(() => h.speaker.spoken.where(stillOff).length == 2, what: 'second reason'));
+    expect(h.sensors.serviceRequests, 2, reason: 'each command offers the dialog again');
+    expect(h.state.locationSharing, isFalse);
+  });
 
   testWidgets('"Where am I?": when the laptop is not sure about the scene, only the GPS part is said', (tester) async {
     final h = await boot(tester, store: paired);

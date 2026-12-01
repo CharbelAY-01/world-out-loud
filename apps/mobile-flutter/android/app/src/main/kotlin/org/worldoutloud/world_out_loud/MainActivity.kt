@@ -1,7 +1,17 @@
 package org.worldoutloud.world_out_loud
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.content.IntentSender
+import android.location.LocationManager
+import android.provider.Settings
+import com.google.android.gms.common.api.ResolvableApiException
+import com.google.android.gms.location.LocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.LocationSettingsRequest
+import com.google.android.gms.location.Priority
 import android.content.pm.PackageManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -39,6 +49,55 @@ class MainActivity : FlutterActivity() {
         "location" to (granted(Manifest.permission.ACCESS_FINE_LOCATION) || granted(Manifest.permission.ACCESS_COARSE_LOCATION)),
     )
 
+    private var pendingLocation: MethodChannel.Result? = null
+    private val locationCode = 4343
+
+    private fun locationOn(): Boolean {
+        val lm = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) lm.isLocationEnabled
+        else lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER)
+    }
+
+    /**
+     * The phone's own Location switch is off: show Android's "Turn on location?" dialog (one button, read by
+     * TalkBack) instead of failing silently. Falls back to the Location settings screen without Play services.
+     */
+    private fun requestLocationService(result: MethodChannel.Result) {
+        if (locationOn()) {
+            result.success(true)
+            return
+        }
+        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 5000).build()
+        val settings = LocationSettingsRequest.Builder().addLocationRequest(request).setAlwaysShow(true).build()
+        LocationServices.getSettingsClient(this).checkLocationSettings(settings)
+            .addOnSuccessListener { result.success(true) }
+            .addOnFailureListener { e ->
+                if (e is ResolvableApiException) {
+                    try {
+                        pendingLocation?.success(locationOn())
+                        pendingLocation = result
+                        e.startResolutionForResult(this, locationCode)
+                        return@addOnFailureListener
+                    } catch (_: IntentSender.SendIntentException) {
+                        pendingLocation = null
+                    }
+                }
+                try {
+                    startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                } catch (_: Exception) {
+                }
+                result.success(false)
+            }
+    }
+
+    @Deprecated("Activity result for the location dialog")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != locationCode) return
+        pendingLocation?.success(resultCode == Activity.RESULT_OK || locationOn())
+        pendingLocation = null
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != permissionCode) return
@@ -63,6 +122,13 @@ class MainActivity : FlutterActivity() {
             pendingPermissions?.success(permissionReport()) // an older request that never returned
             pendingPermissions = result
             requestPermissions(missing.toTypedArray(), permissionCode)
+        }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/location").setMethodCallHandler { call, result ->
+            when (call.method) {
+                "isOn" -> result.success(locationOn())
+                "requestOn" -> requestLocationService(result)
+                else -> result.notImplemented()
+            }
         }
         // which optional sensors this phone has (features that need a missing one simply stay off)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.worldoutloud/capabilities").setMethodCallHandler { call, result ->

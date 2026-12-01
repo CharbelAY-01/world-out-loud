@@ -240,6 +240,11 @@ Uint8List tonePcm(double seconds, {int amplitude = 8000, double hz = 220, int sa
 class FakeSensors implements Sensors {
   final _c = StreamController<SenseEvent>.broadcast();
   bool permission = true;
+
+  /// the phone's own Location switch, and whether the user accepts Android's "Turn on location?" dialog
+  bool serviceOn = true;
+  bool acceptService = true;
+  int serviceRequests = 0;
   bool started = false;
   GeoFix? fix = GeoFix(33.8938, 35.5018, 8, DateTime.now());
   Place? place = Place(street: 'Rue Hamra', area: 'Ras Beirut', city: 'Beirut');
@@ -259,11 +264,23 @@ class FakeSensors implements Sensors {
   @override
   Future<void> stop() async => started = false;
   @override
-  Future<bool> enableLocation({bool request = true}) async => permission;
+  Future<LocationReady> prepareLocation({bool request = true}) async {
+    if (!serviceOn) {
+      if (!request) return LocationReady.serviceOff;
+      serviceRequests++;
+      if (!acceptService) return LocationReady.serviceOff;
+      serviceOn = true;
+    }
+    return permission ? LocationReady.ok : LocationReady.denied;
+  }
+
+  @override
+  Future<bool> enableLocation({bool request = true}) async =>
+      await prepareLocation(request: request) == LocationReady.ok;
   @override
   void disableLocation() {}
   @override
-  Future<GeoFix?> currentFix() async => permission ? fix : null;
+  Future<GeoFix?> currentFix() async => permission && serviceOn ? fix : null;
   @override
   Future<Place?> placeOf(GeoFix fix, Lang lang) async => place;
 }
